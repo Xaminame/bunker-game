@@ -25,7 +25,7 @@
             <h3>Игроки (<span id="player-count">0</span>):</h3>
             <ul id="players-list"></ul>
             <button id="start-btn" onclick="startGame()" style="display:none;">▶️ Начать игру</button>
-            <p id="waiting-text" class="hint">Ожидание старта...</p>
+            <p id="waiting-text" class="hint">Ожидание старта от хоста...</p>
         </div>
 
         <div id="screen-conditions" class="screen">
@@ -34,7 +34,7 @@
             <div class="info-block">
                 <h3 id="catastrophe-name"></h3>
                 <p id="catastrophe-desc"></p>
-                <p><strong>⏱️ Время:</strong> <span id="time-text"></span></p>
+                <p><strong>⏱️ Время в бункере:</strong> <span id="time-text"></span></p>
             </div>
             <div class="info-block warning-block">
                 <h3>🎯 Цель</h3>
@@ -48,49 +48,7 @@
             <h2>🎭 Твоя карта</h2>
             <p class="warning">⚠️ НЕ ПОКАЗЫВАЙ ЭКРАН ДРУГИМ! ⚠️</p>
             <div id="my-card-content"></div>
-            <button onclick="backToConditions()">← Назад</button>
-        </div>
-
-        <div id="screen-reveal" class="screen">
-            <div class="logo-small">☢️</div>
-            <h2>🎭 Раунд <span id="round-number"></span></h2>
-            <p class="hint">Ход игрока: <strong id="current-player-name"></strong></p>
-            
-            <div id="all-players-reveal"></div>
-            
-            <div id="my-reveal-controls" style="display:none;">
-                <h3>Раскрой 1 характеристику:</h3>
-                <div id="reveal-buttons"></div>
-                <button onclick="skipTurn()" class="secondary">Пропустить ход</button>
-            </div>
-            
-            <p id="waiting-reveal" class="hint" style="display:none;">Ожидание хода...</p>
-        </div>
-
-        <div id="screen-vote" class="screen">
-            <div class="logo-small">☢️</div>
-            <h2>🗳️ Голосование</h2>
-            <p>Выбери, кто должен остаться за дверью</p>
-            <div id="vote-progress"></div>
-            <ul id="vote-list"></ul>
-        </div>
-
-        <div id="screen-result" class="screen">
-            <div class="logo-small">☢️</div>
-            <h2>🚪 За дверью остался...</h2>
-            <div class="kicked-info">
-                <h3 id="kicked-name"></h3>
-                <p class="hint">Его карта осталась неизвестной...</p>
-            </div>
-            <p id="remaining-count"></p>
-        </div>
-
-        <div id="screen-end" class="screen">
-            <div class="logo">☢️</div>
-            <h2>🏆 Игра окончена!</h2>
-            <h3>Выжившие:</h3>
-            <ul id="winners-list"></ul>
-            <button onclick="location.reload()">🔄 Новая игра</button>
+            <button onclick="backToConditions()">← Назад к условиям</button>
         </div>
     </div>
 
