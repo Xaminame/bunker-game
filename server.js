@@ -2,13 +2,12 @@ const express = require('express');
 const app = express();
 const http = require('http').createServer(app);
 const io = require('socket.io')(http);
+const path = require('path');
 
-app.use(express.static('public'));
+app.use(express.static(path.join(__dirname, 'public')));
 
-// Хранилище комнат
 const rooms = {};
 
-// Базы данных (можешь расширять!)
 const data = {
     apocalypses: [
         "Нашествие гигантских муравьев, которые едят бетон.",
@@ -53,7 +52,6 @@ function genCode() {
 io.on('connection', (socket) => {
     console.log('Подключился:', socket.id);
 
-    // Создание комнаты
     socket.on('create-room', (name, cb) => {
         const code = genCode();
         rooms[code] = {
@@ -66,11 +64,11 @@ io.on('connection', (socket) => {
         };
         rooms[code].players[socket.id] = { id: socket.id, name, isHost: true };
         socket.join(code);
+        socket.data.roomCode = code;
         cb({ code });
         io.to(code).emit('players-update', Object.values(rooms[code].players));
     });
 
-    // Вход в комнату
     socket.on('join-room', ({ code, name }, cb) => {
         const room = rooms[code];
         if (!room) return cb({ error: 'Комната не найдена' });
@@ -82,13 +80,11 @@ io.on('connection', (socket) => {
         io.to(code).emit('players-update', Object.values(room.players));
     });
 
-    // Хост стартует игру
     socket.on('start-game', () => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.hostId !== socket.id) return;
         
-        // Генерируем карты всем
         Object.values(room.players).forEach(p => {
             p.card = generateCard();
             p.ready = false;
@@ -96,7 +92,6 @@ io.on('connection', (socket) => {
         });
         room.phase = 'cards';
         
-        // Отправляем каждому его карту приватно
         Object.values(room.players).forEach(p => {
             io.to(p.id).emit('your-card', p.card);
         });
@@ -106,45 +101,33 @@ io.on('connection', (socket) => {
         });
     });
 
-    // Игрок готов
     socket.on('player-ready', () => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room) return;
         room.players[socket.id].ready = true;
         
-        // Проверяем, все ли готовы
         const allReady = Object.values(room.players).every(p => p.ready);
         if (allReady) {
             room.phase = 'discussion';
+            const players = Object.values(room.players).map(p => ({ id: p.id, name: p.name }));
+            io.to(code).emit('vote-list', players);
             io.to(code).emit('phase-change', 'discussion');
         }
     });
-    // Запрос списка для голосования
-socket.on('get-players-for-vote', () => {
-    const code = socket.data.roomCode;
-    const room = rooms[code];
-    if (!room) return;
-    const players = Object.values(room.players).map(p => ({ id: p.id, name: p.name }));
-    io.to(code).emit('vote-list', players);
-});
 
-    // Голосование
     socket.on('vote', (targetId) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.phase !== 'discussion') return;
         room.players[socket.id].votedFor = targetId;
         
-        // Проверяем, все ли проголосовали
         const allVoted = Object.values(room.players).every(p => p.votedFor);
         if (allVoted) {
-            // Считаем голоса
             const votes = {};
             Object.values(room.players).forEach(p => {
                 votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
             });
-            // Находим кого выкинули (максимум голосов)
             let maxVotes = 0, kickedId = null;
             for (const [id, count] of Object.entries(votes)) {
                 if (count > maxVotes) { maxVotes = count; kickedId = id; }
@@ -156,11 +139,10 @@ socket.on('get-players-for-vote', () => {
                 card: kickedPlayer.card,
                 remaining: Object.values(room.players).length
             });
-            room.phase = 'lobby'; // Возврат в лобби для следующей игры
+            room.phase = 'lobby';
         }
     });
 
-    // Отключение
     socket.on('disconnect', () => {
         const code = socket.data.roomCode;
         if (code && rooms[code]) {
@@ -169,7 +151,6 @@ socket.on('get-players-for-vote', () => {
                 delete rooms[code];
             } else {
                 io.to(code).emit('players-update', Object.values(rooms[code].players));
-                // Если хост ушёл — передаём хоста
                 if (rooms[code] && rooms[code].hostId === socket.id) {
                     const newHost = Object.values(rooms[code].players)[0];
                     if (newHost) {
@@ -183,4 +164,6 @@ socket.on('get-players-for-vote', () => {
 });
 
 const PORT = process.env.PORT || 3000;
-http.listen(PORT, () => console.log('Сервер запущен на порте', PORT));
+http.listen(PORT, '0.0.0.0', () => {
+    console.log(`✅ Сервер запущен на порте ${PORT}`);
+});
