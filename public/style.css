@@ -1,0 +1,106 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    color: #f5f5f5;
+    min-height: 100vh;
+    padding: 20px;
+}
+.container {
+    max-width: 500px;
+    margin: 0 auto;
+}
+h1 { color: #ff9800; text-align: center; font-size: 2.5em; margin-bottom: 10px; }
+h2 { color: #ff9800; margin: 20px 0 15px; text-align: center; }
+h3 { margin: 15px 0 10px; color: #ffb74d; }
+.subtitle { text-align: center; color: #aaa; margin-bottom: 30px; }
+.screen { display: none; }
+.screen.active { display: block; animation: fadeIn 0.3s; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+input {
+    width: 100%;
+    padding: 14px;
+    margin: 10px 0;
+    border: 2px solid #444;
+    border-radius: 10px;
+    background: #0f1419;
+    color: #fff;
+    font-size: 1em;
+    text-align: center;
+}
+input:focus { outline: none; border-color: #ff9800; }
+
+button {
+    width: 100%;
+    padding: 15px;
+    margin: 10px 0;
+    border: none;
+    border-radius: 10px;
+    background: #ff9800;
+    color: #000;
+    font-size: 1.1em;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.2s;
+}
+button:hover { background: #ffb74d; }
+button.secondary { background: #444; color: #fff; }
+button.secondary:hover { background: #555; }
+
+.divider { text-align: center; color: #666; margin: 20px 0; }
+.code { color: #ff9800; font-size: 1.3em; letter-spacing: 3px; }
+.hint { text-align: center; color: #888; margin: 10px 0; font-size: 0.9em; }
+
+ul { list-style: none; }
+ul li {
+    background: #0f1419;
+    padding: 12px 15px;
+    margin: 8px 0;
+    border-radius: 8px;
+    border-left: 4px solid #ff9800;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+ul li.host::after { content: '👑'; }
+
+.info-block {
+    background: #0f1419;
+    padding: 15px;
+    border-radius: 10px;
+    border-left: 4px solid #ff9800;
+    margin-bottom: 15px;
+}
+
+.card-mini {
+    background: #0f1419;
+    padding: 15px;
+    border-radius: 10px;
+    border: 2px dashed #ff9800;
+    margin: 15px 0;
+}
+.trait { margin: 8px 0; }
+.trait-label { color: #ff9800; font-weight: bold; }
+
+.vote-btn {
+    background: #d32f2f;
+    color: #fff;
+    padding: 8px 15px;
+    border-radius: 6px;
+    font-size: 0.9em;
+    width: auto;
+    margin: 0;
+}
+.vote-btn:hover { background: #f44336; }
+
+.kicked-info {
+    background: #0f1419;
+    padding: 20px;
+    border-radius: 10px;
+    border: 2px solid #d32f2f;
+    margin: 20px 0;
+}
+.kicked-info h3 { color: #f44336; text-align: center; font-size: 1.5em; }
+
+.error { color: #f44336; text-align: center; margin: 10px 0; }
