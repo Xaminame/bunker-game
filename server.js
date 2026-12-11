@@ -120,6 +120,14 @@ io.on('connection', (socket) => {
             io.to(code).emit('phase-change', 'discussion');
         }
     });
+    // Запрос списка для голосования
+socket.on('get-players-for-vote', () => {
+    const code = socket.data.roomCode;
+    const room = rooms[code];
+    if (!room) return;
+    const players = Object.values(room.players).map(p => ({ id: p.id, name: p.name }));
+    io.to(code).emit('vote-list', players);
+});
 
     // Голосование
     socket.on('vote', (targetId) => {
