@@ -1,302 +1,428 @@
-const socket = io();
-let myId = null;
-let isHost = false;
-let roomCode = null;
-let myCard = null;
-let allPlayers = [];
-let currentPhase = null;
-let isMyTurn = false;
-let previousScreen = 'screen-conditions'; // запоминаем предыдущий экран
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>☢️ БУНКЕР</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #1a1a1a;
+            color: #f5f5f5;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container { max-width: 500px; margin: 0 auto; }
+        .logo {
+            font-size: 80px; text-align: center;
+            filter: drop-shadow(0 0 20px #ff9800);
+            animation: pulse 2s infinite; margin-bottom: 10px;
+        }
+        .logo-small {
+            font-size: 50px; text-align: center;
+            filter: drop-shadow(0 0 15px #ff9800); margin-bottom: 10px;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.7} }
+        h1 { color:#ff9800; text-align:center; font-size:2.5em; margin-bottom:20px; letter-spacing:5px; }
+        h2 { color:#ff9800; margin:15px 0; text-align:center; }
+        h3 { margin:15px 0 10px; color:#ffb74d; }
+        .screen { display:none; }
+        .screen.active { display:block; animation:fadeIn 0.4s; }
+        @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+        input {
+            width:100%; padding:14px; margin:10px 0;
+            border:2px solid #444; border-radius:8px;
+            background:#0f1419; color:#fff; font-size:1em;
+            font-family:inherit; text-align:center;
+        }
+        input:focus { outline:none; border-color:#ff9800; }
+        button {
+            width:100%; padding:15px; margin:8px 0;
+            border:none; border-radius:8px;
+            background:#ff9800; color:#000;
+            font-size:1em; font-weight:bold;
+            font-family:inherit; cursor:pointer; transition:0.2s;
+        }
+        button:hover { background:#ffb74d; }
+        button.secondary { background:#444; color:#fff; }
+        .divider { text-align:center; color:#666; margin:20px 0; position:relative; }
+        .divider::before,.divider::after {
+            content:''; position:absolute; top:50%; width:40%; height:1px; background:#444;
+        }
+        .divider::before { left:0; } .divider::after { right:0; }
+        .divider span { background:#1a1a1a; padding:0 10px; position:relative; z-index:1; }
+        .code { color:#ffeb3b; font-size:1.3em; letter-spacing:5px; }
+        .hint { text-align:center; color:#888; margin:10px 0; }
+        .warning { color:#f44336; font-weight:bold; text-align:center; margin:15px 0; animation:blink 1.5s infinite; }
+        @keyframes blink { 50%{opacity:0.5} }
+        ul { list-style:none; }
+        ul li {
+            background:#0f1419; padding:12px 15px; margin:8px 0;
+            border-radius:8px; border-left:4px solid #ff9800;
+        }
+        ul li.host::after { content:' 👑'; }
+        ul li.dead { opacity:0.4; border-left-color:#666; }
+        .info-block {
+            background:#0f1419; padding:15px; border-radius:8px;
+            border-left:4px solid #ff9800; margin-bottom:15px;
+        }
+        .info-block h3 { color:#ff9800; margin-bottom:10px; }
+        .warning-block { border-left-color:#f44336; }
+        .warning-block h3 { color:#f44336; }
+        .trait {
+            background:#0f1419; padding:12px; margin:8px 0;
+            border-radius:8px; border-left:4px solid #ff9800;
+        }
+        .trait.hidden { opacity:0.3; filter:blur(4px); }
+        .trait.revealed { border-left-color:#4caf50; }
+        .trait-label { color:#ff9800; font-weight:bold; display:block; margin-bottom:5px; font-size:0.85em; text-transform:uppercase; }
+        .player-card { background:#0f1419; padding:15px; margin:10px 0; border-radius:8px; border:2px solid #444; }
+        .player-card.my-turn { border-color:#ff9800; box-shadow:0 0 15px rgba(255,152,0,0.3); }
+        .player-card-name { color:#ff9800; font-weight:bold; margin-bottom:10px; font-size:1.1em; }
+        .reveal-btn { background:#4caf50; color:#fff; padding:12px; margin:5px 0; border-radius:6px; width:100%; text-align:left; }
+        .reveal-btn:disabled { background:#444; color:#888; cursor:not-allowed; }
+        .vote-btn { background:#d32f2f; color:#fff; padding:10px 15px; border-radius:6px; width:auto; margin:0; }
+        .vote-btn:hover { background:#f44336; }
+        .kicked-info { background:#0f1419; padding:20px; border-radius:8px; border:2px solid #f44336; margin:20px 0; text-align:center; }
+        .kicked-info h3 { color:#f44336; font-size:1.5em; }
+        .progress-bar { background:#0f1419; border-radius:8px; padding:3px; margin:15px 0; }
+        .progress-fill { background:#ff9800; height:24px; border-radius:6px; text-align:center; color:#000; font-weight:bold; line-height:24px; transition:width 0.3s; }
+        .floating-btn {
+            position:fixed; bottom:20px; right:20px;
+            width:60px; height:60px; border-radius:50%;
+            background:#ff9800; color:#000; font-size:28px;
+            display:flex; align-items:center; justify-content:center;
+            cursor:pointer; box-shadow:0 4px 15px rgba(255,152,0,0.5);
+            z-index:100; transition:0.2s; animation:floatPulse 2s infinite;
+        }
+        .floating-btn:hover { transform:scale(1.1); box-shadow:0 6px 20px rgba(255,152,0,0.7); }
+        @keyframes floatPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="screen-join" class="screen active">
+            <div class="logo">☢️</div>
+            <h1>БУНКЕР</h1>
+            <input type="text" id="name-input" placeholder="Твоё имя" maxlength="15">
+            <button onclick="createRoom()">Создать комнату</button>
+            <div class="divider"><span>или</span></div>
+            <input type="text" id="code-input" placeholder="Код комнаты" maxlength="4">
+            <button onclick="joinRoom()" class="secondary">Войти в комнату</button>
+        </div>
 
-socket.on('connect', () => {
-    myId = socket.id;
-    console.log('✅ Подключился, ID:', myId);
-});
+        <div id="screen-lobby" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>Комната: <span id="room-code" class="code"></span></h2>
+            <p class="hint">Поделись кодом с друзьями</p>
+            <h3>Игроки (<span id="player-count">0</span>):</h3>
+            <ul id="players-list"></ul>
+            <button id="start-btn" onclick="startGame()" style="display:none;">▶️ Начать игру</button>
+            <p id="waiting-text" class="hint">Ожидание старта от хоста...</p>
+        </div>
 
-function showScreen(id) {
-    // Запоминаем предыдущий экран (кроме экрана карты и входа)
-    if (id !== 'screen-my-card' && id !== 'screen-join') {
-        previousScreen = id;
-    }
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(id).classList.add('active');
-    updateFloatingButton();
-}
+        <div id="screen-conditions" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🌍 Апокалипсис</h2>
+            <div class="info-block">
+                <h3 id="catastrophe-name"></h3>
+                <p id="catastrophe-desc"></p>
+                <p><strong>⏱️ Время в бункере:</strong> <span id="time-text"></span></p>
+            </div>
+            <div class="info-block warning-block">
+                <h3>🎯 Цель</h3>
+                <p>В бункере должно остаться <strong id="target-count"></strong> человек</p>
+            </div>
+            <button onclick="showMyCard()">👁️ Посмотреть мою карту</button>
+        </div>
 
-function updateFloatingButton() {
-    const btn = document.getElementById('my-card-btn');
-    if (!btn) return;
-    const activeScreen = document.querySelector('.screen.active');
-    const activeId = activeScreen ? activeScreen.id : '';
-    
-    // Показываем кнопку, только если есть карта и мы не на экране входа/карты
-    if (myCard && activeId !== 'screen-join' && activeId !== 'screen-my-card') {
-        btn.style.display = 'flex';
-    } else {
-        btn.style.display = 'none';
-    }
-}
+        <div id="screen-my-card" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🎭 Твоя карта</h2>
+            <p class="warning">⚠️ НЕ ПОКАЗЫВАЙ ЭКРАН ДРУГИМ! ⚠️</p>
+            <div id="my-card-content"></div>
+            <button onclick="backToPrevious()">← Назад</button>
+        </div>
 
-function createRoom() {
-    const name = document.getElementById('name-input').value.trim();
-    if (!name) return alert('Введи имя!');
-    socket.emit('create-room', name, (res) => {
-        roomCode = res.code;
-        isHost = true;
-        enterLobby();
-    });
-}
+        <div id="screen-reveal" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🎭 Раунд <span id="round-number"></span></h2>
+            <p class="hint">Ход игрока: <strong id="current-player-name"></strong></p>
+            <h3>👥 Игроки:</h3>
+            <div id="all-players-reveal"></div>
+            <div id="my-reveal-controls" style="display:none;">
+                <h3>🎯 Твой ход — раскрой 1 характеристику:</h3>
+                <div id="reveal-buttons"></div>
+                <button onclick="skipTurn()" class="secondary">Пропустить ход</button>
+            </div>
+            <p id="waiting-reveal" class="hint" style="display:none;">Ожидание хода другого игрока...</p>
+        </div>
 
-function joinRoom() {
-    const name = document.getElementById('name-input').value.trim();
-    const code = document.getElementById('code-input').value.trim();
-    if (!name || !code) return alert('Введи имя и код!');
-    socket.emit('join-room', { code, name }, (res) => {
-        if (res.error) return alert(res.error);
-        roomCode = code;
-        enterLobby();
-    });
-}
+        <div id="screen-vote" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🗳️ Голосование</h2>
+            <p>Выбери, кто должен остаться за дверью бункера</p>
+            <div id="vote-progress"></div>
+            <ul id="vote-list"></ul>
+        </div>
 
-function enterLobby() {
-    document.getElementById('room-code').textContent = roomCode;
-    showScreen('screen-lobby');
-}
+        <div id="screen-result" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🚪 За дверью бункера остался...</h2>
+            <div class="kicked-info">
+                <h3 id="kicked-name"></h3>
+                <p class="hint">Его карта осталась неизвестной...</p>
+            </div>
+            <p id="remaining-count" class="hint"></p>
+        </div>
 
-socket.on('players-state', (players) => {
-    allPlayers = players;
-    
-    const list = document.getElementById('players-list');
-    if (list) {
-        list.innerHTML = '';
-        players.forEach(p => {
-            const li = document.createElement('li');
-            if (p.isHost) li.classList.add('host');
-            if (!p.isAlive) li.classList.add('dead');
-            li.textContent = p.name + (p.id === myId ? ' (ты)' : '');
-            list.appendChild(li);
-        });
-        document.getElementById('player-count').textContent = players.filter(p => p.isAlive).length;
-        
-        const startBtn = document.getElementById('start-btn');
-        const waitingText = document.getElementById('waiting-text');
-        if (startBtn && waitingText) {
-            if (isHost) {
-                startBtn.style.display = 'block';
-                waitingText.style.display = 'none';
+        <div id="screen-end" class="screen">
+            <div class="logo">☢️</div>
+            <h2>🏆 Игра окончена!</h2>
+            <h3>Выжившие в бункере:</h3>
+            <ul id="winners-list"></ul>
+            <button onclick="location.reload()">🔄 Новая игра</button>
+        </div>
+    </div>
+
+    <div id="my-card-btn" class="floating-btn" onclick="showMyCard()" style="display:none;">🎭</div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let myId = null;
+        let isHost = false;
+        let roomCode = null;
+        let myCard = null;
+        let allPlayers = [];
+        let currentPhase = null;
+        let isMyTurn = false;
+        let previousScreen = 'screen-conditions';
+
+        socket.on('connect', () => { myId = socket.id; console.log('✅ Подключился, ID:', myId); });
+
+        function showScreen(id) {
+            if (id !== 'screen-my-card' && id !== 'screen-join') previousScreen = id;
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            updateFloatingButton();
+        }
+
+        function updateFloatingButton() {
+            const btn = document.getElementById('my-card-btn');
+            if (!btn) return;
+            const activeScreen = document.querySelector('.screen.active');
+            const activeId = activeScreen ? activeScreen.id : '';
+            if (myCard && activeId !== 'screen-join' && activeId !== 'screen-my-card') {
+                btn.style.display = 'flex';
             } else {
-                startBtn.style.display = 'none';
-                waitingText.style.display = 'block';
+                btn.style.display = 'none';
             }
         }
-    }
-    
-    if (currentPhase === 'reveal') {
-        renderAllPlayersReveal();
-    }
-});
 
-function startGame() {
-    socket.emit('start-game');
-}
+        function createRoom() {
+            const name = document.getElementById('name-input').value.trim();
+            if (!name) return alert('Введи имя!');
+            socket.emit('create-room', name, (res) => {
+                roomCode = res.code; isHost = true; enterLobby();
+            });
+        }
 
-socket.on('error', (msg) => alert(msg));
+        function joinRoom() {
+            const name = document.getElementById('name-input').value.trim();
+            const code = document.getElementById('code-input').value.trim();
+            if (!name || !code) return alert('Введи имя и код!');
+            socket.emit('join-room', { code, name }, (res) => {
+                if (res.error) return alert(res.error);
+                roomCode = code; enterLobby();
+            });
+        }
 
-socket.on('your-card', (card) => {
-    console.log('🎴 Получил карту');
-    myCard = card;
-    updateFloatingButton();
-});
+        function enterLobby() {
+            document.getElementById('room-code').textContent = roomCode;
+            showScreen('screen-lobby');
+        }
 
-socket.on('game-started', ({ catastrophe, target }) => {
-    document.getElementById('catastrophe-name').textContent = catastrophe.name;
-    document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
-    document.getElementById('time-text').textContent = catastrophe.time;
-    document.getElementById('target-count').textContent = target;
-    showScreen('screen-conditions');
-});
+        socket.on('players-state', (players) => {
+            allPlayers = players;
+            const list = document.getElementById('players-list');
+            if (list) {
+                list.innerHTML = '';
+                players.forEach(p => {
+                    const li = document.createElement('li');
+                    if (p.isHost) li.classList.add('host');
+                    if (!p.isAlive) li.classList.add('dead');
+                    li.textContent = p.name + (p.id === myId ? ' (ты)' : '');
+                    list.appendChild(li);
+                });
+                document.getElementById('player-count').textContent = players.filter(p => p.isAlive).length;
+                const startBtn = document.getElementById('start-btn');
+                const waitingText = document.getElementById('waiting-text');
+                if (startBtn && waitingText) {
+                    if (isHost) { startBtn.style.display = 'block'; waitingText.style.display = 'none'; }
+                    else { startBtn.style.display = 'none'; waitingText.style.display = 'block'; }
+                }
+            }
+            if (currentPhase === 'reveal') renderAllPlayersReveal();
+        });
 
-function showMyCard() {
-    if (!myCard) return alert('Карта ещё не получена!');
-    const content = document.getElementById('my-card-content');
-    content.innerHTML = `
-        <div class="trait"><span class="trait-label">👤 Пол</span><span>${myCard.gender}</span></div>
-        <div class="trait"><span class="trait-label">🎂 Возраст</span><span>${myCard.age} лет</span></div>
-        <div class="trait"><span class="trait-label">👷 Профессия</span><span>${myCard.profession} (${myCard.profExp} лет стажа)</span></div>
-        <div class="trait"><span class="trait-label">🩺 Здоровье</span><span>${myCard.health}</span></div>
-        <div class="trait"><span class="trait-label">🎨 Хобби</span><span>${myCard.hobby} (${myCard.hobbyExp} лет)</span></div>
-        <div class="trait"><span class="trait-label">🤫 Факт</span><span>${myCard.fact}</span></div>
-        <div class="trait"><span class="trait-label">😱 Фобия</span><span>${myCard.phobia}</span></div>
-        <div class="trait"><span class="trait-label">🎒 Багаж</span><span>${myCard.item}</span></div>
-    `;
-    showScreen('screen-my-card');
-}
+        function startGame() { socket.emit('start-game'); }
 
-function backToPrevious() {
-    showScreen(previousScreen);
-}
+        socket.on('error', (msg) => alert(msg));
 
-socket.on('phase-change', ({ phase, round, currentPlayerId, currentPlayerName, players }) => {
-    currentPhase = phase;
-    
-    if (phase === 'reveal') {
-        document.getElementById('round-number').textContent = round;
-        document.getElementById('current-player-name').textContent = currentPlayerName;
-        isMyTurn = (currentPlayerId === myId);
-        
-        document.getElementById('my-reveal-controls').style.display = isMyTurn ? 'block' : 'none';
-        document.getElementById('waiting-reveal').style.display = isMyTurn ? 'none' : 'block';
-        
-        if (isMyTurn) renderRevealButtons();
-        renderAllPlayersReveal();
-        
-        showScreen('screen-reveal');
-    } else if (phase === 'vote') {
-        renderVoteList(players);
-        document.getElementById('vote-progress').innerHTML = '<p class="hint">Голосование началось...</p>';
-        showScreen('screen-vote');
-    }
-});
+        socket.on('your-card', (card) => {
+            console.log('🎴 Получил карту');
+            myCard = card;
+            updateFloatingButton();
+        });
 
-function renderAllPlayersReveal() {
-    const container = document.getElementById('all-players-reveal');
-    container.innerHTML = '';
-    
-    allPlayers.filter(p => p.isAlive).forEach(p => {
-        const card = document.createElement('div');
-        card.className = 'player-card';
-        
-        const currentPlayerName = document.getElementById('current-player-name').textContent;
-        if (p.name === currentPlayerName) card.classList.add('my-turn');
-        
-        const pc = p.publicCard;
-        card.innerHTML = `
-            <div class="player-card-name">${p.name}${p.id === myId ? ' (ты)' : ''}</div>
-            <div class="trait ${pc.gender ? 'revealed' : 'hidden'}">
-                <span class="trait-label">👤 Пол</span>
-                <span>${pc.gender || '???'}</span>
-            </div>
-            <div class="trait ${pc.age ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🎂 Возраст</span>
-                <span>${pc.age ? pc.age + ' лет' : '???'}</span>
-            </div>
-            <div class="trait ${pc.profExp !== null ? 'revealed' : 'hidden'}">
-                <span class="trait-label">👷 Стаж профессии</span>
-                <span>${pc.profExp !== null ? pc.profExp + ' лет' : '???'}</span>
-            </div>
-            <div class="trait ${pc.hobbyExp !== null ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🎨 Стаж хобби</span>
-                <span>${pc.hobbyExp !== null ? pc.hobbyExp + ' лет' : '???'}</span>
-            </div>
-            <div class="trait ${pc.profession ? 'revealed' : 'hidden'}">
-                <span class="trait-label">👷 Профессия</span>
-                <span>${pc.profession || '???'}</span>
-            </div>
-            <div class="trait ${pc.health ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🩺 Здоровье</span>
-                <span>${pc.health || '???'}</span>
-            </div>
-            <div class="trait ${pc.hobby ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🎨 Хобби</span>
-                <span>${pc.hobby || '???'}</span>
-            </div>
-            <div class="trait ${pc.fact ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🤫 Факт</span>
-                <span>${pc.fact || '???'}</span>
-            </div>
-            <div class="trait ${pc.phobia ? 'revealed' : 'hidden'}">
-                <span class="trait-label">😱 Фобия</span>
-                <span>${pc.phobia || '???'}</span>
-            </div>
-            <div class="trait ${pc.item ? 'revealed' : 'hidden'}">
-                <span class="trait-label">🎒 Багаж</span>
-                <span>${pc.item || '???'}</span>
-            </div>
-        `;
-        container.appendChild(card);
-    });
-}
+        socket.on('game-started', ({ catastrophe, target }) => {
+            document.getElementById('catastrophe-name').textContent = catastrophe.name;
+            document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
+            document.getElementById('time-text').textContent = catastrophe.time;
+            document.getElementById('target-count').textContent = target;
+            showScreen('screen-conditions');
+        });
 
-function renderRevealButtons() {
-    const container = document.getElementById('reveal-buttons');
-    container.innerHTML = '';
-    
-    const chars = [
-        { key: 'gender_age', label: '👤 Пол + Возраст (+ стажи)' },
-        { key: 'profession', label: '👷 Профессия' },
-        { key: 'health', label: '🩺 Здоровье' },
-        { key: 'hobby', label: '🎨 Хобби' },
-        { key: 'fact', label: '🤫 Факт' },
-        { key: 'phobia', label: '😱 Фобия' },
-        { key: 'item', label: '🎒 Багаж' }
-    ];
-    
-    chars.forEach(c => {
-        const btn = document.createElement('button');
-        btn.className = 'reveal-btn';
-        btn.textContent = c.label;
-        btn.disabled = myCard.revealed[c.key];
-        if (myCard.revealed[c.key]) btn.textContent += ' ✓';
-        btn.onclick = () => socket.emit('reveal-characteristic', c.key);
-        container.appendChild(btn);
-    });
-}
+        function showMyCard() {
+            if (!myCard) return alert('Карта ещё не получена!');
+            const content = document.getElementById('my-card-content');
+            content.innerHTML = `
+                <div class="trait"><span class="trait-label">👤 Пол</span><span>${myCard.gender}</span></div>
+                <div class="trait"><span class="trait-label">🎂 Возраст</span><span>${myCard.age} лет</span></div>
+                <div class="trait"><span class="trait-label">👷 Профессия</span><span>${myCard.profession} (${myCard.profExp} лет стажа)</span></div>
+                <div class="trait"><span class="trait-label">🩺 Здоровье</span><span>${myCard.health}</span></div>
+                <div class="trait"><span class="trait-label">🎨 Хобби</span><span>${myCard.hobby} (${myCard.hobbyExp} лет)</span></div>
+                <div class="trait"><span class="trait-label">🤫 Факт</span><span>${myCard.fact}</span></div>
+                <div class="trait"><span class="trait-label">😱 Фобия</span><span>${myCard.phobia}</span></div>
+                <div class="trait"><span class="trait-label">🎒 Багаж</span><span>${myCard.item}</span></div>
+            `;
+            showScreen('screen-my-card');
+        }
 
-function skipTurn() {
-    socket.emit('skip-turn');
-}
+        function backToPrevious() { showScreen(previousScreen); }
 
-socket.on('next-turn', ({ currentPlayerId, currentPlayerName }) => {
-    document.getElementById('current-player-name').textContent = currentPlayerName;
-    isMyTurn = (currentPlayerId === myId);
-    document.getElementById('my-reveal-controls').style.display = isMyTurn ? 'block' : 'none';
-    document.getElementById('waiting-reveal').style.display = isMyTurn ? 'none' : 'block';
-    if (isMyTurn) renderRevealButtons();
-    renderAllPlayersReveal();
-});
+        socket.on('phase-change', ({ phase, round, currentPlayerId, currentPlayerName, players }) => {
+            currentPhase = phase;
+            if (phase === 'reveal') {
+                document.getElementById('round-number').textContent = round;
+                document.getElementById('current-player-name').textContent = currentPlayerName;
+                isMyTurn = (currentPlayerId === myId);
+                document.getElementById('my-reveal-controls').style.display = isMyTurn ? 'block' : 'none';
+                document.getElementById('waiting-reveal').style.display = isMyTurn ? 'none' : 'block';
+                if (isMyTurn) renderRevealButtons();
+                renderAllPlayersReveal();
+                showScreen('screen-reveal');
+            } else if (phase === 'vote') {
+                renderVoteList(players);
+                document.getElementById('vote-progress').innerHTML = '<p class="hint">Голосование началось...</p>';
+                showScreen('screen-vote');
+            }
+        });
 
-function renderVoteList(players) {
-    const list = document.getElementById('vote-list');
-    list.innerHTML = '';
-    players.forEach(p => {
-        if (p.id === myId) return;
-        const li = document.createElement('li');
-        li.innerHTML = `
-            <span>${p.name}</span>
-            <button class="vote-btn" onclick="vote('${p.id}')">Исключить</button>
-        `;
-        list.appendChild(li);
-    });
-}
+        function renderAllPlayersReveal() {
+            const container = document.getElementById('all-players-reveal');
+            container.innerHTML = '';
+            allPlayers.filter(p => p.isAlive).forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'player-card';
+                const currentPlayerName = document.getElementById('current-player-name').textContent;
+                if (p.name === currentPlayerName) card.classList.add('my-turn');
+                const pc = p.publicCard;
+                card.innerHTML = `
+                    <div class="player-card-name">${p.name}${p.id === myId ? ' (ты)' : ''}</div>
+                    <div class="trait ${pc.gender ? 'revealed' : 'hidden'}"><span class="trait-label">👤 Пол</span><span>${pc.gender || '???'}</span></div>
+                    <div class="trait ${pc.age ? 'revealed' : 'hidden'}"><span class="trait-label">🎂 Возраст</span><span>${pc.age ? pc.age + ' лет' : '???'}</span></div>
+                    <div class="trait ${pc.profExp !== null ? 'revealed' : 'hidden'}"><span class="trait-label">👷 Стаж профессии</span><span>${pc.profExp !== null ? pc.profExp + ' лет' : '???'}</span></div>
+                    <div class="trait ${pc.hobbyExp !== null ? 'revealed' : 'hidden'}"><span class="trait-label">🎨 Стаж хобби</span><span>${pc.hobbyExp !== null ? pc.hobbyExp + ' лет' : '???'}</span></div>
+                    <div class="trait ${pc.profession ? 'revealed' : 'hidden'}"><span class="trait-label">👷 Профессия</span><span>${pc.profession || '???'}</span></div>
+                    <div class="trait ${pc.health ? 'revealed' : 'hidden'}"><span class="trait-label">🩺 Здоровье</span><span>${pc.health || '???'}</span></div>
+                    <div class="trait ${pc.hobby ? 'revealed' : 'hidden'}"><span class="trait-label">🎨 Хобби</span><span>${pc.hobby || '???'}</span></div>
+                    <div class="trait ${pc.fact ? 'revealed' : 'hidden'}"><span class="trait-label">🤫 Факт</span><span>${pc.fact || '???'}</span></div>
+                    <div class="trait ${pc.phobia ? 'revealed' : 'hidden'}"><span class="trait-label">😱 Фобия</span><span>${pc.phobia || '???'}</span></div>
+                    <div class="trait ${pc.item ? 'revealed' : 'hidden'}"><span class="trait-label">🎒 Багаж</span><span>${pc.item || '???'}</span></div>
+                `;
+                container.appendChild(card);
+            });
+        }
 
-function vote(targetId) {
-    if (confirm('Ты уверен? Этот человек останется за дверью бункера.')) {
-        socket.emit('vote', targetId);
-    }
-}
+        function renderRevealButtons() {
+            const container = document.getElementById('reveal-buttons');
+            container.innerHTML = '';
+            const chars = [
+                { key: 'gender_age', label: '👤 Пол + Возраст (+ стажи)' },
+                { key: 'profession', label: '👷 Профессия' },
+                { key: 'health', label: '🩺 Здоровье' },
+                { key: 'hobby', label: '🎨 Хобби' },
+                { key: 'fact', label: '🤫 Факт' },
+                { key: 'phobia', label: '😱 Фобия' },
+                { key: 'item', label: '🎒 Багаж' }
+            ];
+            chars.forEach(c => {
+                const btn = document.createElement('button');
+                btn.className = 'reveal-btn';
+                btn.textContent = c.label;
+                btn.disabled = myCard.revealed[c.key];
+                if (myCard.revealed[c.key]) btn.textContent += ' ✓';
+                btn.onclick = () => socket.emit('reveal-characteristic', c.key);
+                container.appendChild(btn);
+            });
+        }
 
-socket.on('vote-update', ({ votedCount, total }) => {
-    const percent = Math.round((votedCount / total) * 100);
-    document.getElementById('vote-progress').innerHTML = `
-        <div class="progress-bar">
-            <div class="progress-fill" style="width:${percent}%">Проголосовало: ${votedCount}/${total}</div>
-        </div>
-    `;
-});
+        function skipTurn() { socket.emit('skip-turn'); }
 
-socket.on('player-kicked', ({ name, remaining }) => {
-    document.getElementById('kicked-name').textContent = name;
-    document.getElementById('remaining-count').textContent = `Осталось в бункере: ${remaining} человек`;
-    showScreen('screen-result');
-});
+        socket.on('next-turn', ({ currentPlayerId, currentPlayerName }) => {
+            document.getElementById('current-player-name').textContent = currentPlayerName;
+            isMyTurn = (currentPlayerId === myId);
+            document.getElementById('my-reveal-controls').style.display = isMyTurn ? 'block' : 'none';
+            document.getElementById('waiting-reveal').style.display = isMyTurn ? 'none' : 'block';
+            if (isMyTurn) renderRevealButtons();
+            renderAllPlayersReveal();
+        });
 
-socket.on('game-end', ({ winners }) => {
-    const list = document.getElementById('winners-list');
-    list.innerHTML = '';
-    winners.forEach(w => {
-        const li = document.createElement('li');
-        li.textContent = w.name + (w.id === myId ? ' (ты)' : '');
-        list.appendChild(li);
-    });
-    showScreen('screen-end');
-});
+        function renderVoteList(players) {
+            const list = document.getElementById('vote-list');
+            list.innerHTML = '';
+            players.forEach(p => {
+                if (p.id === myId) return;
+                const li = document.createElement('li');
+                li.innerHTML = `<span>${p.name}</span><button class="vote-btn" onclick="vote('${p.id}')">Исключить</button>`;
+                list.appendChild(li);
+            });
+        }
+
+        function vote(targetId) {
+            if (confirm('Ты уверен? Этот человек останется за дверью бункера.')) {
+                socket.emit('vote', targetId);
+            }
+        }
+
+        socket.on('vote-update', ({ votedCount, total }) => {
+            const percent = Math.round((votedCount / total) * 100);
+            document.getElementById('vote-progress').innerHTML = `
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width:${percent}%">Проголосовало: ${votedCount}/${total}</div>
+                </div>
+            `;
+        });
+
+        socket.on('player-kicked', ({ name, remaining }) => {
+            document.getElementById('kicked-name').textContent = name;
+            document.getElementById('remaining-count').textContent = `Осталось в бункере: ${remaining} человек`;
+            showScreen('screen-result');
+        });
+
+        socket.on('game-end', ({ winners }) => {
+            const list = document.getElementById('winners-list');
+            list.innerHTML = '';
+            winners.forEach(w => {
+                const li = document.createElement('li');
+                li.textContent = w.name + (w.id === myId ? ' (ты)' : '');
+                list.appendChild(li);
+            });
+            showScreen('screen-end');
+        });
+    </script>
+</body>
+</html>
