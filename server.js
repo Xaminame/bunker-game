@@ -149,7 +149,6 @@ function resolveVotes(room) {
         const kickedPlayer = room.players[kickedId];
         const kickedName = kickedPlayer.name;
         
-        // Карта НЕ открывается — просто обнуляем
         kickedPlayer.card = null;
         
         io.to(room.code).emit('player-kicked', {
@@ -244,7 +243,6 @@ io.on('connection', (socket) => {
             target: room.target
         });
         
-        // Через 15 секунд автоматически начинаем фазу раскрытия
         setTimeout(() => {
             if (room.phase === 'cards') {
                 startRevealPhase(room);
@@ -273,7 +271,6 @@ io.on('connection', (socket) => {
         
         broadcastPlayersState(room);
         
-        // Переход к следующему игроку
         room.currentPlayerTurn++;
         if (room.currentPlayerTurn >= alive.length) {
             startVotePhase(room);
