@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Бункер Онлайн</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Экран 1: Вход -->
+        <div id="screen-join" class="screen active">
+            <h1>🏚️ БУНКЕР</h1>
+            <p class="subtitle">Онлайн-версия для компании</p>
+            <input type="text" id="name-input" placeholder="Твоё имя" maxlength="15">
+            <button onclick="createRoom()">Создать комнату</button>
+            <div class="divider">или</div>
+            <input type="text" id="code-input" placeholder="Код комнаты (4 цифры)" maxlength="4">
+            <button onclick="joinRoom()" class="secondary">Войти в комнату</button>
+        </div>
+
+        <!-- Экран 2: Лобби (для всех) -->
+        <div id="screen-lobby" class="screen">
+            <h2>Комната: <span id="room-code" class="code"></span></h2>
+            <p class="hint">Поделись кодом с друзьями</p>
+            <h3>Игроки (<span id="player-count">0</span>):</h3>
+            <ul id="players-list"></ul>
+            <button id="start-btn" onclick="startGame()" style="display:none;">▶️ Начать игру</button>
+            <p id="waiting-text" class="hint">Ожидание старта от хоста...</p>
+        </div>
+
+        <!-- Экран 3: Условия (видят все) -->
+        <div id="screen-conditions" class="screen">
+            <h2>🌍 Апокалипсис</h2>
+            <div class="info-block"><p id="apocalypse-text"></p></div>
+            <h2>🏚️ Бункер</h2>
+            <div class="info-block"><p id="bunker-text"></p></div>
+            <p class="hint">Посмотри свою карту на своём устройстве 👇</p>
+            <div id="my-card-mini" class="card-mini">
+                <p><strong>Твоя карта:</strong></p>
+                <div id="my-card-content"></div>
+            </div>
+            <button onclick="markReady()">✅ Я запомнил, готов!</button>
+        </div>
+
+        <!-- Экран 4: Обсуждение -->
+        <div id="screen-discussion" class="screen">
+            <h2>🗣️ Обсуждение</h2>
+            <p>Обсудите, кто достоин места в бункере. Голосуйте за того, кто должен остаться снаружи.</p>
+            <h3>Выбери, кого исключить:</h3>
+            <ul id="vote-list"></ul>
+        </div>
+
+        <!-- Экран 5: Результат голосования -->
+        <div id="screen-result" class="screen">
+            <h2>🚪 За дверью бункера остался...</h2>
+            <div class="kicked-info">
+                <h3 id="kicked-name"></h3>
+                <div id="kicked-card"></div>
+            </div>
+            <p id="remaining-count"></p>
+            <button onclick="location.reload()">🔄 Новая игра</button>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
