@@ -3,24 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Бункер Онлайн</title>
+    <title>☢️ БУНКЕР</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☢️</text></svg>">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <div class="noise"></div>
     <div class="container">
-        <!-- Экран 1: Вход -->
+        
+        <!-- Экран входа -->
         <div id="screen-join" class="screen active">
-            <h1>🏚️ БУНКЕР</h1>
-            <p class="subtitle">Онлайн-версия для компании</p>
+            <div class="logo">☢️</div>
+            <h1>БУНКЕР</h1>
+            <p class="subtitle">Выживут сильнейшие</p>
+            
             <input type="text" id="name-input" placeholder="Твоё имя" maxlength="15">
             <button onclick="createRoom()">Создать комнату</button>
-            <div class="divider">или</div>
-            <input type="text" id="code-input" placeholder="Код комнаты (4 цифры)" maxlength="4">
+            
+            <div class="divider"><span>или</span></div>
+            
+            <input type="text" id="code-input" placeholder="Код комнаты" maxlength="4">
             <button onclick="joinRoom()" class="secondary">Войти в комнату</button>
         </div>
 
-        <!-- Экран 2: Лобби (для всех) -->
+        <!-- Лобби -->
         <div id="screen-lobby" class="screen">
+            <div class="logo-small">☢️</div>
             <h2>Комната: <span id="room-code" class="code"></span></h2>
             <p class="hint">Поделись кодом с друзьями</p>
             <h3>Игроки (<span id="player-count">0</span>):</h3>
@@ -29,37 +37,100 @@
             <p id="waiting-text" class="hint">Ожидание старта от хоста...</p>
         </div>
 
-        <!-- Экран 3: Условия (видят все) -->
+        <!-- Условия катастрофы -->
         <div id="screen-conditions" class="screen">
+            <div class="logo-small">☢️</div>
             <h2>🌍 Апокалипсис</h2>
-            <div class="info-block"><p id="apocalypse-text"></p></div>
-            <h2>🏚️ Бункер</h2>
-            <div class="info-block"><p id="bunker-text"></p></div>
-            <p class="hint">Посмотри свою карту на своём устройстве 👇</p>
-            <div id="my-card-mini" class="card-mini">
-                <p><strong>Твоя карта:</strong></p>
-                <div id="my-card-content"></div>
+            <div class="info-block">
+                <h3 id="catastrophe-name"></h3>
+                <p id="catastrophe-desc"></p>
             </div>
-            <button onclick="markReady()">✅ Я запомнил, готов!</button>
+            <div class="info-block">
+                <h3>⏱️ Время в бункере</h3>
+                <p id="time-text"></p>
+            </div>
+            <div class="info-block">
+                <h3>🏚️ Бункер</h3>
+                <ul id="bunker-list"></ul>
+                <ul id="extra-features-list"></ul>
+            </div>
+            <div class="info-block warning-block">
+                <h3>🎯 Цель</h3>
+                <p>В бункере должно остаться <strong id="target-count"></strong> человек</p>
+            </div>
+            <p class="hint">Посмотри свою карту 👇</p>
+            <button onclick="showMyCard()">👁️ Посмотреть мою карту</button>
         </div>
 
-        <!-- Экран 4: Обсуждение -->
-        <div id="screen-discussion" class="screen">
-            <h2>🗣️ Обсуждение</h2>
-            <p>Обсудите, кто достоин места в бункере. Голосуйте за того, кто должен остаться снаружи.</p>
-            <h3>Выбери, кого исключить:</h3>
+        <!-- Моя карта -->
+        <div id="screen-my-card" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🎭 Твоя карта</h2>
+            <p class="warning">⚠️ НЕ ПОКАЗЫВАЙ ЭКРАН ДРУГИМ! ⚠️</p>
+            <div id="my-card-content"></div>
+            
+            <h3>🎴 Карты действий</h3>
+            <div id="action-cards-list"></div>
+            
+            <button onclick="backToConditions()">← Назад к условиям</button>
+        </div>
+
+        <!-- Фаза раскрытия -->
+        <div id="screen-reveal" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🎭 Раунд <span id="round-number"></span></h2>
+            <p class="hint">Ход игрока: <strong id="current-player-name"></strong></p>
+            
+            <div id="all-players-reveal"></div>
+            
+            <div id="my-reveal-controls" style="display:none;">
+                <h3>Раскрой 1 характеристику:</h3>
+                <div id="reveal-buttons"></div>
+                <button onclick="skipTurn()" class="secondary">Пропустить ход</button>
+            </div>
+            
+            <p id="waiting-reveal" class="hint" style="display:none;">Ожидание хода другого игрока...</p>
+        </div>
+
+        <!-- Фаза голосования -->
+        <div id="screen-vote" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🗳️ Голосование</h2>
+            <p>Выбери, кто должен остаться за дверью бункера</p>
+            <div id="vote-progress"></div>
             <ul id="vote-list"></ul>
         </div>
 
-        <!-- Экран 5: Результат голосования -->
+        <!-- Результат -->
         <div id="screen-result" class="screen">
+            <div class="logo-small">☢️</div>
             <h2>🚪 За дверью бункера остался...</h2>
             <div class="kicked-info">
                 <h3 id="kicked-name"></h3>
-                <div id="kicked-card"></div>
+                <p class="hint">Его карта осталась неизвестной...</p>
             </div>
             <p id="remaining-count"></p>
+        </div>
+
+        <!-- Конец игры -->
+        <div id="screen-end" class="screen">
+            <div class="logo">☢️</div>
+            <h2>🏆 Игра окончена!</h2>
+            <h3>Выжившие:</h3>
+            <ul id="winners-list"></ul>
             <button onclick="location.reload()">🔄 Новая игра</button>
+        </div>
+    </div>
+
+    <!-- Toast уведомления -->
+    <div id="toast-container"></div>
+
+    <!-- Модальное окно для выбора цели -->
+    <div id="modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h3 id="modal-title"></h3>
+            <ul id="modal-list"></ul>
+            <button onclick="closeModal()" class="secondary">Отмена</button>
         </div>
     </div>
 
