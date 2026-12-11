@@ -54,8 +54,126 @@ function generateCard(usedProfessions) {
         hobbyExp,
         fact: rnd(data.facts),
         phobia: rnd(data.phobias),
-        item: rnd(data.items)
+        item: rnd(data.items),
+        revealed: {
+            gender_age: false,
+            profession: false,
+            health: false,
+            hobby: false,
+            fact: false,
+            phobia: false,
+            item: false
+        }
     };
+}
+
+function getPublicCard(card) {
+    if (!card) return null;
+    return {
+        gender: card.revealed.gender_age ? card.gender : null,
+        age: card.revealed.gender_age ? card.age : null,
+        profExp: card.revealed.gender_age ? card.profExp : null,
+        hobbyExp: card.revealed.gender_age ? card.hobbyExp : null,
+        profession: card.revealed.profession ? card.profession : null,
+        health: card.revealed.health ? card.health : null,
+        hobby: card.revealed.hobby ? card.hobby : null,
+        fact: card.revealed.fact ? card.fact : null,
+        phobia: card.revealed.phobia ? card.phobia : null,
+        item: card.revealed.item ? card.item : null
+    };
+}
+
+function broadcastPlayersState(room) {
+    const players = Object.values(room.players).map(p => ({
+        id: p.id,
+        name: p.name,
+        isHost: p.isHost,
+        isAlive: p.card !== null,
+        publicCard: p.card ? getPublicCard(p.card) : null
+    }));
+    io.to(room.code).emit('players-state', players);
+}
+
+function getAlivePlayers(room) {
+    return Object.values(room.players).filter(p => p.card !== null);
+}
+
+function startRevealPhase(room) {
+    room.phase = 'reveal';
+    room.currentPlayerTurn = 0;
+    const alive = getAlivePlayers(room);
+    
+    broadcastPlayersState(room);
+    
+    io.to(room.code).emit('phase-change', {
+        phase: 'reveal',
+        round: room.round,
+        currentPlayerId: alive[0].id,
+        currentPlayerName: alive[0].name
+    });
+}
+
+function startVotePhase(room) {
+    room.phase = 'vote';
+    const alive = getAlivePlayers(room);
+    alive.forEach(p => p.votedFor = null);
+    
+    broadcastPlayersState(room);
+    
+    io.to(room.code).emit('phase-change', {
+        phase: 'vote',
+        round: room.round,
+        players: alive.map(p => ({ id: p.id, name: p.name }))
+    });
+}
+
+function resolveVotes(room) {
+    const alive = getAlivePlayers(room);
+    const votes = {};
+    
+    alive.forEach(p => {
+        if (p.votedFor) {
+            votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
+        }
+    });
+    
+    let maxVotes = 0, kickedId = null;
+    for (const [id, count] of Object.entries(votes)) {
+        if (count > maxVotes) {
+            maxVotes = count;
+            kickedId = id;
+        }
+    }
+    
+    if (kickedId) {
+        const kickedPlayer = room.players[kickedId];
+        const kickedName = kickedPlayer.name;
+        
+        // Карта НЕ открывается — просто обнуляем
+        kickedPlayer.card = null;
+        
+        io.to(room.code).emit('player-kicked', {
+            name: kickedName,
+            remaining: getAlivePlayers(room).length
+        });
+        
+        broadcastPlayersState(room);
+        
+        const stillAlive = getAlivePlayers(room);
+        if (stillAlive.length <= room.target) {
+            setTimeout(() => endGame(room, stillAlive), 3000);
+        } else {
+            room.round++;
+            setTimeout(() => startRevealPhase(room), 4000);
+        }
+    }
+}
+
+function endGame(room, winners) {
+    room.phase = 'end';
+    io.to(room.code).emit('game-end', {
+        winners: winners.map(p => ({ id: p.id, name: p.name }))
+    });
 }
 
 io.on('connection', (socket) => {
@@ -67,27 +185,30 @@ io.on('connection', (socket) => {
         rooms[code] = {
             code,
             hostId: socket.id,
-            players: { [socket.id]: { id: socket.id, name, isHost: true, card: null } },
+            players: { [socket.id]: { id: socket.id, name, isHost: true, card: null, votedFor: null } },
             phase: 'lobby',
             catastrophe: null,
-            target
+            target,
+            round: 0,
+            currentPlayerTurn: 0,
+            usedProfessions: []
         };
         socket.join(code);
         socket.data.roomCode = code;
         console.log('✅ Комната создана:', code);
         cb({ code });
-        io.to(code).emit('players-update', getPlayerList(rooms[code]));
+        broadcastPlayersState(rooms[code]);
     });
 
     socket.on('join-room', ({ code, name }, cb) => {
         const room = rooms[code];
         if (!room) return cb({ error: 'Комната не найдена' });
         if (room.phase !== 'lobby') return cb({ error: 'Игра уже началась' });
-        room.players[socket.id] = { id: socket.id, name, isHost: false, card: null };
+        room.players[socket.id] = { id: socket.id, name, isHost: false, card: null, votedFor: null };
         socket.join(code);
         socket.data.roomCode = code;
         cb({ ok: true });
-        io.to(code).emit('players-update', getPlayerList(room));
+        broadcastPlayersState(room);
     });
 
     socket.on('start-game', () => {
@@ -105,34 +226,117 @@ io.on('connection', (socket) => {
         
         room.catastrophe = rnd(data.catastrophes);
         room.phase = 'cards';
+        room.round = 1;
+        room.usedProfessions = [];
         
-        const usedProfessions = [];
         players.forEach(p => {
-            p.card = generateCard(usedProfessions);
-            usedProfessions.push(p.card.profession);
-            console.log('🎴 Карта для', p.name, ':', p.card.profession);
+            p.card = generateCard(room.usedProfessions);
+            room.usedProfessions.push(p.card.profession);
+            p.votedFor = null;
         });
         
-        // Отправляем каждому его карту
         players.forEach(p => {
             io.to(p.id).emit('your-card', p.card);
         });
         
-        // Отправляем всем условия
         io.to(code).emit('game-started', {
             catastrophe: room.catastrophe,
             target: room.target
         });
+        
+        // Через 15 секунд автоматически начинаем фазу раскрытия
+        setTimeout(() => {
+            if (room.phase === 'cards') {
+                startRevealPhase(room);
+            }
+        }, 15000);
+    });
+
+    socket.on('reveal-characteristic', (charKey) => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!room || room.phase !== 'reveal') return;
+        
+        const alive = getAlivePlayers(room);
+        const currentPlayer = alive[room.currentPlayerTurn];
+        if (!currentPlayer || currentPlayer.id !== socket.id) return;
+        
+        if (charKey === 'gender_age') {
+            currentPlayer.card.revealed.gender_age = true;
+        } else if (currentPlayer.card.revealed[charKey] !== undefined) {
+            currentPlayer.card.revealed[charKey] = true;
+        } else {
+            return;
+        }
+        
+        console.log(`🎭 ${currentPlayer.name} раскрыл: ${charKey}`);
+        
+        broadcastPlayersState(room);
+        
+        // Переход к следующему игроку
+        room.currentPlayerTurn++;
+        if (room.currentPlayerTurn >= alive.length) {
+            startVotePhase(room);
+        } else {
+            io.to(room.code).emit('next-turn', {
+                currentPlayerId: alive[room.currentPlayerTurn].id,
+                currentPlayerName: alive[room.currentPlayerTurn].name
+            });
+        }
+    });
+
+    socket.on('skip-turn', () => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!room || room.phase !== 'reveal') return;
+        
+        const alive = getAlivePlayers(room);
+        const currentPlayer = alive[room.currentPlayerTurn];
+        if (!currentPlayer || currentPlayer.id !== socket.id) return;
+        
+        room.currentPlayerTurn++;
+        if (room.currentPlayerTurn >= alive.length) {
+            startVotePhase(room);
+        } else {
+            io.to(room.code).emit('next-turn', {
+                currentPlayerId: alive[room.currentPlayerTurn].id,
+                currentPlayerName: alive[room.currentPlayerTurn].name
+            });
+        }
+    });
+
+    socket.on('vote', (targetId) => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!room || room.phase !== 'vote') return;
+        
+        const player = room.players[socket.id];
+        if (!player || !player.card) return;
+        
+        player.votedFor = targetId;
+        
+        const alive = getAlivePlayers(room);
+        const votedCount = alive.filter(p => p.votedFor).length;
+        
+        io.to(code).emit('vote-update', {
+            votedCount,
+            total: alive.length
+        });
+        
+        if (votedCount === alive.length) {
+            resolveVotes(room);
+        }
     });
 
     socket.on('disconnect', () => {
+        console.log('❌ Отключился:', socket.id);
         const code = socket.data.roomCode;
         if (code && rooms[code]) {
             delete rooms[code].players[socket.id];
             if (Object.keys(rooms[code].players).length === 0) {
                 delete rooms[code];
             } else {
-                io.to(code).emit('players-update', getPlayerList(rooms[code]));
+                broadcastPlayersState(rooms[code]);
                 if (rooms[code].hostId === socket.id) {
                     const newHost = Object.values(rooms[code].players)[0];
                     if (newHost) {
@@ -144,14 +348,6 @@ io.on('connection', (socket) => {
         }
     });
 });
-
-function getPlayerList(room) {
-    return Object.values(room.players).map(p => ({
-        id: p.id,
-        name: p.name,
-        isHost: p.isHost
-    }));
-}
 
 const PORT = process.env.PORT || 3000;
 http.listen(PORT, '0.0.0.0', () => {
