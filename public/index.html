@@ -48,7 +48,7 @@
             <h2>🎭 Твоя карта</h2>
             <p class="warning">⚠️ НЕ ПОКАЗЫВАЙ ЭКРАН ДРУГИМ! ⚠️</p>
             <div id="my-card-content"></div>
-            <button onclick="backToConditions()">← Назад к условиям</button>
+            <button onclick="backToPrevious()">← Назад</button>
         </div>
 
         <div id="screen-reveal" class="screen">
@@ -93,6 +93,11 @@
             <ul id="winners-list"></ul>
             <button onclick="location.reload()">🔄 Новая игра</button>
         </div>
+    </div>
+
+    <!-- Плавающая кнопка "Моя карта" -->
+    <div id="my-card-btn" class="floating-btn" onclick="showMyCard()" style="display:none;">
+        🎭
     </div>
 
     <script src="/socket.io/socket.io.js"></script>
