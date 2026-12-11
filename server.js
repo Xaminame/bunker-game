@@ -45,24 +45,15 @@ function generateCard(usedProfessions) {
     const hobbyExp = rndInt(0, Math.min(80, Math.max(0, age - 7)));
     
     return {
-        gender,
-        age,
-        profession,
-        profExp,
+        gender, age, profession, profExp,
         health: rnd(data.health),
-        hobby,
-        hobbyExp,
+        hobby, hobbyExp,
         fact: rnd(data.facts),
         phobia: rnd(data.phobias),
         item: rnd(data.items),
         revealed: {
-            gender_age: false,
-            profession: false,
-            health: false,
-            hobby: false,
-            fact: false,
-            phobia: false,
-            item: false
+            gender_age: false, profession: false, health: false,
+            hobby: false, fact: false, phobia: false, item: false
         }
     };
 }
@@ -85,9 +76,7 @@ function getPublicCard(card) {
 
 function broadcastPlayersState(room) {
     const players = Object.values(room.players).map(p => ({
-        id: p.id,
-        name: p.name,
-        isHost: p.isHost,
+        id: p.id, name: p.name, isHost: p.isHost,
         isAlive: p.card !== null,
         publicCard: p.card ? getPublicCard(p.card) : null
     }));
@@ -102,12 +91,9 @@ function startRevealPhase(room) {
     room.phase = 'reveal';
     room.currentPlayerTurn = 0;
     const alive = getAlivePlayers(room);
-    
     broadcastPlayersState(room);
-    
     io.to(room.code).emit('phase-change', {
-        phase: 'reveal',
-        round: room.round,
+        phase: 'reveal', round: room.round,
         currentPlayerId: alive[0].id,
         currentPlayerName: alive[0].name
     });
@@ -117,12 +103,9 @@ function startVotePhase(room) {
     room.phase = 'vote';
     const alive = getAlivePlayers(room);
     alive.forEach(p => p.votedFor = null);
-    
     broadcastPlayersState(room);
-    
     io.to(room.code).emit('phase-change', {
-        phase: 'vote',
-        round: room.round,
+        phase: 'vote', round: room.round,
         players: alive.map(p => ({ id: p.id, name: p.name }))
     });
 }
@@ -130,34 +113,21 @@ function startVotePhase(room) {
 function resolveVotes(room) {
     const alive = getAlivePlayers(room);
     const votes = {};
-    
     alive.forEach(p => {
-        if (p.votedFor) {
-            votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
-        }
+        if (p.votedFor) votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
     });
-    
     let maxVotes = 0, kickedId = null;
     for (const [id, count] of Object.entries(votes)) {
-        if (count > maxVotes) {
-            maxVotes = count;
-            kickedId = id;
-        }
+        if (count > maxVotes) { maxVotes = count; kickedId = id; }
     }
-    
     if (kickedId) {
         const kickedPlayer = room.players[kickedId];
-        const kickedName = kickedPlayer.name;
-        
         kickedPlayer.card = null;
-        
         io.to(room.code).emit('player-kicked', {
-            name: kickedName,
+            name: kickedPlayer.name,
             remaining: getAlivePlayers(room).length
         });
-        
         broadcastPlayersState(room);
-        
         const stillAlive = getAlivePlayers(room);
         if (stillAlive.length <= room.target) {
             setTimeout(() => endGame(room, stillAlive), 3000);
@@ -182,19 +152,13 @@ io.on('connection', (socket) => {
         const code = genCode();
         const target = rndInt(3, 5);
         rooms[code] = {
-            code,
-            hostId: socket.id,
+            code, hostId: socket.id,
             players: { [socket.id]: { id: socket.id, name, isHost: true, card: null, votedFor: null } },
-            phase: 'lobby',
-            catastrophe: null,
-            target,
-            round: 0,
-            currentPlayerTurn: 0,
-            usedProfessions: []
+            phase: 'lobby', catastrophe: null, target,
+            round: 0, currentPlayerTurn: 0, usedProfessions: []
         };
         socket.join(code);
         socket.data.roomCode = code;
-        console.log('✅ Комната создана:', code);
         cb({ code });
         broadcastPlayersState(rooms[code]);
     });
@@ -214,39 +178,26 @@ io.on('connection', (socket) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.hostId !== socket.id) return;
-        
         const players = Object.values(room.players);
         if (players.length < 3) {
             io.to(socket.id).emit('error', 'Нужно минимум 3 игрока');
             return;
         }
-        
-        console.log('🎮 Старт игры! Игроков:', players.length);
-        
         room.catastrophe = rnd(data.catastrophes);
         room.phase = 'cards';
         room.round = 1;
         room.usedProfessions = [];
-        
         players.forEach(p => {
             p.card = generateCard(room.usedProfessions);
             room.usedProfessions.push(p.card.profession);
             p.votedFor = null;
         });
-        
-        players.forEach(p => {
-            io.to(p.id).emit('your-card', p.card);
-        });
-        
+        players.forEach(p => io.to(p.id).emit('your-card', p.card));
         io.to(code).emit('game-started', {
-            catastrophe: room.catastrophe,
-            target: room.target
+            catastrophe: room.catastrophe, target: room.target
         });
-        
         setTimeout(() => {
-            if (room.phase === 'cards') {
-                startRevealPhase(room);
-            }
+            if (room.phase === 'cards') startRevealPhase(room);
         }, 15000);
     });
 
@@ -254,23 +205,15 @@ io.on('connection', (socket) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.phase !== 'reveal') return;
-        
         const alive = getAlivePlayers(room);
         const currentPlayer = alive[room.currentPlayerTurn];
         if (!currentPlayer || currentPlayer.id !== socket.id) return;
-        
         if (charKey === 'gender_age') {
             currentPlayer.card.revealed.gender_age = true;
         } else if (currentPlayer.card.revealed[charKey] !== undefined) {
             currentPlayer.card.revealed[charKey] = true;
-        } else {
-            return;
-        }
-        
-        console.log(`🎭 ${currentPlayer.name} раскрыл: ${charKey}`);
-        
+        } else return;
         broadcastPlayersState(room);
-        
         room.currentPlayerTurn++;
         if (room.currentPlayerTurn >= alive.length) {
             startVotePhase(room);
@@ -286,11 +229,9 @@ io.on('connection', (socket) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.phase !== 'reveal') return;
-        
         const alive = getAlivePlayers(room);
         const currentPlayer = alive[room.currentPlayerTurn];
         if (!currentPlayer || currentPlayer.id !== socket.id) return;
-        
         room.currentPlayerTurn++;
         if (room.currentPlayerTurn >= alive.length) {
             startVotePhase(room);
@@ -306,27 +247,16 @@ io.on('connection', (socket) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
         if (!room || room.phase !== 'vote') return;
-        
         const player = room.players[socket.id];
         if (!player || !player.card) return;
-        
         player.votedFor = targetId;
-        
         const alive = getAlivePlayers(room);
         const votedCount = alive.filter(p => p.votedFor).length;
-        
-        io.to(code).emit('vote-update', {
-            votedCount,
-            total: alive.length
-        });
-        
-        if (votedCount === alive.length) {
-            resolveVotes(room);
-        }
+        io.to(code).emit('vote-update', { votedCount, total: alive.length });
+        if (votedCount === alive.length) resolveVotes(room);
     });
 
     socket.on('disconnect', () => {
-        console.log('❌ Отключился:', socket.id);
         const code = socket.data.roomCode;
         if (code && rooms[code]) {
             delete rooms[code].players[socket.id];
@@ -348,5 +278,5 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 http.listen(PORT, '0.0.0.0', () => {
-    console.log(`✅✅✅ Сервер запущен на порте ${PORT} ✅✅✅`);
+    console.log(`✅ Сервер запущен на порте ${PORT}`);
 });
