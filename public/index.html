@@ -56,6 +56,9 @@
         .floating-btn { position:fixed; bottom:20px; right:20px; width:60px; height:60px; border-radius:50%; background:#ff9800; color:#000; font-size:28px; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 4px 15px rgba(255,152,0,0.5); z-index:100; transition:0.2s; animation:floatPulse 2s infinite; }
         .floating-btn:hover { transform:scale(1.1); box-shadow:0 6px 20px rgba(255,152,0,0.7); }
         @keyframes floatPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+        .bunker-info-btn { right: 90px; background: #4caf50; animation: floatPulseGreen 2s infinite; }
+        .bunker-info-btn:hover { box-shadow: 0 6px 20px rgba(76, 175, 80, 0.7); }
+        @keyframes floatPulseGreen { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
         .action-card { background:linear-gradient(135deg, #2d2d2d 0%, #1a1a1a 100%); padding:12px; margin:8px 0; border-radius:8px; border:2px solid #ff9800; cursor:pointer; transition:0.2s; }
         .action-card:hover { transform:translateY(-2px); box-shadow:0 5px 15px rgba(255,152,0,0.3); }
         .action-card-name { color:#ffeb3b; font-weight:bold; margin-bottom:5px; }
@@ -126,6 +129,26 @@
             <button onclick="backToPrevious()">← Назад</button>
         </div>
 
+        <div id="screen-bunker-info" class="screen">
+            <div class="logo-small">☢️</div>
+            <h2>🏚️ О бункере</h2>
+            <div class="info-block">
+                <h3 id="bi-catastrophe-name"></h3>
+                <p id="bi-catastrophe-desc"></p>
+                <p><strong>⏱️ Время в бункере:</strong> <span id="bi-time-text"></span></p>
+            </div>
+            <div class="info-block">
+                <h3>🏚️ Характеристики бункера</h3>
+                <ul id="bi-bunker-list"></ul>
+                <ul id="bi-extra-features-list"></ul>
+            </div>
+            <div class="info-block warning-block">
+                <h3>🎯 Цель</h3>
+                <p>В бункере должно остаться <strong id="bi-target-count"></strong> человек</p>
+            </div>
+            <button onclick="backToPrevious()">← Назад</button>
+        </div>
+
         <div id="screen-reveal" class="screen">
             <div class="logo-small">☢️</div>
             <h2>🎭 Раунд <span id="round-number"></span></h2>
@@ -168,6 +191,7 @@
     </div>
 
     <div id="my-card-btn" class="floating-btn" onclick="showMyCard()" style="display:none;">🎭</div>
+    <div id="bunker-info-btn" class="floating-btn bunker-info-btn" onclick="showBunkerInfo()" style="display:none;">🏚️</div>
     <div id="toast-container" class="toast-container"></div>
     <div id="modal" class="modal" style="display:none;">
         <div class="modal-content">
@@ -179,27 +203,103 @@
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
-        const socket = io();
+        const socket = io({
+            reconnection: true,
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 5000,
+            reconnectionAttempts: Infinity
+        });
+        
         let myId = null, isHost = false, roomCode = null, myCard = null;
         let myActionCards = [], myEnemy = null, myFriend = null;
         let allPlayers = [], currentPhase = null, isMyTurn = false, previousScreen = 'screen-conditions';
+        let myPlayerId = null;
+        let wakeLock = null;
+        let reconnectingShown = false;
+        let bunkerData = { catastrophe: null, time: null, bunker: [], target: null, extraFeatures: [] };
 
-        socket.on('connect', () => { myId = socket.id; });
+        function getPlayerId() {
+            let id = localStorage.getItem('bunker_player_id');
+            if (!id) {
+                id = Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+                localStorage.setItem('bunker_player_id', id);
+            }
+            return id;
+        }
+
+        function saveRoomData() {
+            if (roomCode && myPlayerId) {
+                localStorage.setItem('bunker_room_code', roomCode);
+                localStorage.setItem('bunker_player_id', myPlayerId);
+            }
+        }
+
+        function loadRoomData() {
+            return {
+                code: localStorage.getItem('bunker_room_code'),
+                playerId: localStorage.getItem('bunker_player_id')
+            };
+        }
+
+        function clearRoomData() {
+            localStorage.removeItem('bunker_room_code');
+            localStorage.removeItem('bunker_player_id');
+        }
+
+        socket.on('connect', () => {
+            myId = socket.id;
+            console.log('✅ Подключился, ID:', myId);
+            reconnectingShown = false;
+            
+            const saved = loadRoomData();
+            if (saved.code && saved.playerId && roomCode === saved.code) {
+                console.log('🔄 Попытка восстановления сессии...');
+                socket.emit('join-room', { 
+                    code: saved.code, 
+                    name: document.getElementById('name-input').value.trim() || 'Игрок',
+                    playerId: saved.playerId 
+                }, (res) => {
+                    if (res && res.restored) {
+                        showToast('🔄 Сессия восстановлена!');
+                    }
+                });
+            }
+        });
+
+        socket.on('disconnect', () => {
+            console.log('❌ Отключился от сервера');
+            if (!reconnectingShown) {
+                showToast('⚠️ Связь потеряна. Переподключение...');
+                reconnectingShown = true;
+            }
+        });
+
+        socket.on('reconnect', () => {
+            console.log('✅ Переподключился');
+            showToast('✅ Связь восстановлена!');
+            reconnectingShown = false;
+        });
 
         function showScreen(id) {
-            if (id !== 'screen-my-card' && id !== 'screen-join') previousScreen = id;
+            if (id !== 'screen-my-card' && id !== 'screen-join' && id !== 'screen-bunker-info') previousScreen = id;
             document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
             document.getElementById(id).classList.add('active');
-            updateFloatingButton();
+            updateFloatingButtons();
         }
 
-        function updateFloatingButton() {
-            const btn = document.getElementById('my-card-btn');
-            if (!btn) return;
+        function updateFloatingButtons() {
+            const myCardBtn = document.getElementById('my-card-btn');
+            const bunkerBtn = document.getElementById('bunker-info-btn');
+            if (!myCardBtn || !bunkerBtn) return;
             const activeScreen = document.querySelector('.screen.active');
             const activeId = activeScreen ? activeScreen.id : '';
-            btn.style.display = (myCard && activeId !== 'screen-join' && activeId !== 'screen-my-card') ? 'flex' : 'none';
+            const showMyCard = (myCard && activeId !== 'screen-join' && activeId !== 'screen-my-card');
+            const showBunker = (bunkerData.catastrophe && activeId !== 'screen-join' && activeId !== 'screen-bunker-info');
+            myCardBtn.style.display = showMyCard ? 'flex' : 'none';
+            bunkerBtn.style.display = showBunker ? 'flex' : 'none';
         }
+
+        function updateFloatingButton() { updateFloatingButtons(); }
 
         function showToast(message) {
             const container = document.getElementById('toast-container');
@@ -210,19 +310,54 @@
             setTimeout(() => toast.remove(), 4000);
         }
 
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    showToast('🔒 Экран не будет засыпать');
+                    wakeLock.addEventListener('release', () => { console.log('Wake Lock освобождён'); });
+                } else {
+                    showToast('⚠️ Wake Lock не поддерживается');
+                }
+            } catch (err) { console.error('Wake Lock error:', err); }
+        }
+
+        async function releaseWakeLock() {
+            if (wakeLock) { await wakeLock.release(); wakeLock = null; }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && wakeLock === null && roomCode) {
+                requestWakeLock();
+            }
+        });
+
         function createRoom() {
             const name = document.getElementById('name-input').value.trim();
             if (!name) return alert('Введи имя!');
-            socket.emit('create-room', name, (res) => { roomCode = res.code; isHost = true; enterLobby(); });
+            myPlayerId = getPlayerId();
+            socket.emit('create-room', name, (res) => {
+                roomCode = res.code;
+                myPlayerId = res.playerId;
+                isHost = true;
+                saveRoomData();
+                enterLobby();
+                requestWakeLock();
+            });
         }
 
         function joinRoom() {
             const name = document.getElementById('name-input').value.trim();
             const code = document.getElementById('code-input').value.trim();
             if (!name || !code) return alert('Введи имя и код!');
-            socket.emit('join-room', { code, name }, (res) => {
+            myPlayerId = getPlayerId();
+            socket.emit('join-room', { code, name, playerId: myPlayerId }, (res) => {
                 if (res.error) return alert(res.error);
-                roomCode = code; enterLobby();
+                roomCode = code;
+                if (res.playerId) myPlayerId = res.playerId;
+                saveRoomData();
+                enterLobby();
+                requestWakeLock();
             });
         }
 
@@ -262,10 +397,20 @@
             myActionCards = actionCards;
             myEnemy = enemy;
             myFriend = friend;
-            updateFloatingButton();
+            updateFloatingButtons();
+        });
+
+        socket.on('session-restored', ({ card, actionCards, enemy, friend }) => {
+            myCard = card;
+            myActionCards = actionCards;
+            myEnemy = enemy;
+            myFriend = friend;
+            updateFloatingButtons();
+            showToast('🔄 Карта восстановлена!');
         });
 
         socket.on('game-started', ({ catastrophe, time, bunker, target }) => {
+            bunkerData = { catastrophe, time, bunker, target, extraFeatures: [] };
             document.getElementById('catastrophe-name').textContent = catastrophe.name;
             document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
             document.getElementById('time-text').textContent = time;
@@ -278,6 +423,7 @@
                 bunkerList.appendChild(li);
             });
             showScreen('screen-conditions');
+            updateFloatingButtons();
         });
 
         function showMyCard() {
@@ -303,6 +449,32 @@
             showScreen('screen-my-card');
         }
 
+        function showBunkerInfo() {
+            if (!bunkerData.catastrophe) return alert('Информация о бункере ещё не получена!');
+            document.getElementById('bi-catastrophe-name').textContent = bunkerData.catastrophe.name;
+            document.getElementById('bi-catastrophe-desc').textContent = bunkerData.catastrophe.desc;
+            document.getElementById('bi-time-text').textContent = bunkerData.time;
+            document.getElementById('bi-target-count').textContent = bunkerData.target;
+            
+            const bunkerList = document.getElementById('bi-bunker-list');
+            bunkerList.innerHTML = '';
+            bunkerData.bunker.forEach(f => {
+                const li = document.createElement('li');
+                li.textContent = '🏚️ ' + f;
+                bunkerList.appendChild(li);
+            });
+            
+            const extraList = document.getElementById('bi-extra-features-list');
+            extraList.innerHTML = '';
+            (bunkerData.extraFeatures || []).forEach(f => {
+                const li = document.createElement('li');
+                li.textContent = '🆕 ' + f;
+                extraList.appendChild(li);
+            });
+            
+            showScreen('screen-bunker-info');
+        }
+
         function renderActionCards() {
             const list = document.getElementById('action-cards-list');
             list.innerHTML = '';
@@ -323,7 +495,10 @@
             if (card.type === 'self') {
                 if (confirm(`Использовать карту "${card.name}"?`)) {
                     socket.emit('use-action-card', { cardId: card.id }, (res) => {
-                        if (res && res.ok) showToast(`✅ Карта "${card.name}" использована!`);
+                        if (res && res.ok) {
+                            showToast(`✅ Карта "${card.name}" использована!`);
+                            socket.emit('request-my-card');
+                        }
                     });
                 }
             } else if (card.type === 'other') {
@@ -331,7 +506,10 @@
             } else if (card.type === 'global') {
                 if (confirm(`Использовать карту "${card.name}" на всех?`)) {
                     socket.emit('use-action-card', { cardId: card.id }, (res) => {
-                        if (res && res.ok) showToast(`✅ Карта "${card.name}" использована!`);
+                        if (res && res.ok) {
+                            showToast(`✅ Карта "${card.name}" использована!`);
+                            socket.emit('request-my-card');
+                        }
                     });
                 }
             }
@@ -352,11 +530,12 @@
                         let extra = null;
                         if (card.target === 'reveal') {
                             extra = prompt('Какую характеристику раскрыть? (gender_age, profession, health, hobby, fact, phobia, item)');
-                        } else if (card.target === 'swap_any') {
-                            extra = prompt('Какую характеристику обменять? (profession, health, hobby, fact, phobia, item)');
                         }
                         socket.emit('use-action-card', { cardId: card.id, targetId: p.id, extra }, (res) => {
-                            if (res && res.ok) showToast(`✅ Карта использована на ${p.name}!`);
+                            if (res && res.ok) {
+                                showToast(`✅ Карта использована на ${p.name}!`);
+                                socket.emit('request-my-card');
+                            }
                         });
                     };
                     list.appendChild(li);
@@ -370,6 +549,11 @@
         socket.on('update-action-cards', (cards) => {
             myActionCards = cards;
             renderActionCards();
+        });
+
+        socket.on('my-card-updated', (card) => {
+            myCard = card;
+            showToast('🔄 Карта обновлена!');
         });
 
         socket.on('enemy-friend-update', ({ enemy, friend }) => {
@@ -485,6 +669,10 @@
             showScreen('screen-result');
         });
 
+        socket.on('player-disconnected', ({ name }) => {
+            showToast(`⚠️ ${name} отключился. Ждём переподключения...`);
+        });
+
         socket.on('game-end', ({ winners }) => {
             const list = document.getElementById('winners-list');
             list.innerHTML = '';
@@ -494,6 +682,8 @@
                 list.appendChild(li);
             });
             showScreen('screen-end');
+            clearRoomData();
+            releaseWakeLock();
         });
 
         socket.on('action-used', ({ playerName, cardName }) => {
@@ -501,6 +691,9 @@
         });
 
         socket.on('catastrophe-changed', ({ catastrophe, time, bunker }) => {
+            bunkerData.catastrophe = catastrophe;
+            bunkerData.time = time;
+            bunkerData.bunker = bunker;
             document.getElementById('catastrophe-name').textContent = catastrophe.name;
             document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
             document.getElementById('time-text').textContent = time;
@@ -512,19 +705,33 @@
                 bunkerList.appendChild(li);
             });
             showToast('🌍 Катастрофа изменилась!');
+            updateFloatingButtons();
         });
 
         socket.on('target-changed', (target) => {
+            bunkerData.target = target;
             document.getElementById('target-count').textContent = target;
             showToast(`🎯 Цель изменена: ${target} человек`);
         });
 
         socket.on('feature-added', (feature) => {
+            bunkerData.extraFeatures = bunkerData.extraFeatures || [];
+            bunkerData.extraFeatures.push(feature);
             const extraList = document.getElementById('extra-features-list');
             const li = document.createElement('li');
             li.textContent = '🆕 ' + feature;
             extraList.appendChild(li);
             showToast(`🏚️ Новая особенность: ${feature}`);
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const lobby = document.getElementById('screen-lobby');
+            const wakeBtn = document.createElement('button');
+            wakeBtn.className = 'secondary';
+            wakeBtn.textContent = '🔒 Не давать телефону засыпать';
+            wakeBtn.onclick = requestWakeLock;
+            wakeBtn.style.marginTop = '10px';
+            lobby.appendChild(wakeBtn);
         });
     </script>
 </body>
