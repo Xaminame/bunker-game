@@ -56,8 +56,22 @@
         .floating-btn { position:fixed; bottom:20px; right:20px; width:60px; height:60px; border-radius:50%; background:#ff9800; color:#000; font-size:28px; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 4px 15px rgba(255,152,0,0.5); z-index:100; transition:0.2s; animation:floatPulse 2s infinite; }
         .floating-btn:hover { transform:scale(1.1); box-shadow:0 6px 20px rgba(255,152,0,0.7); }
         @keyframes floatPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
-        .bunker-feature { background:#0f1419; padding:8px 12px; margin:5px 0; border-radius:6px; border-left:3px solid #4caf50; font-size:0.95em; }
-        .bunker-feature.special { border-left-color:#ff9800; }
+        .action-card { background:linear-gradient(135deg, #2d2d2d 0%, #1a1a1a 100%); padding:12px; margin:8px 0; border-radius:8px; border:2px solid #ff9800; cursor:pointer; transition:0.2s; }
+        .action-card:hover { transform:translateY(-2px); box-shadow:0 5px 15px rgba(255,152,0,0.3); }
+        .action-card-name { color:#ffeb3b; font-weight:bold; margin-bottom:5px; }
+        .enemy-friend-info { background:#0f1419; padding:10px; border-radius:8px; border-left:4px solid #9c27b0; margin:8px 0; font-size:0.9em; }
+        .enemy-friend-info.enemy { border-left-color:#f44336; }
+        .enemy-friend-info.friend { border-left-color:#4caf50; }
+        .modal { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); z-index:999; display:flex; align-items:center; justify-content:center; padding:20px; }
+        .modal-content { background:#2d2d2d; padding:25px; border-radius:10px; max-width:400px; width:100%; border:2px solid #ff9800; }
+        .modal-content h3 { color:#ff9800; margin-bottom:15px; text-align:center; }
+        .modal-content ul { list-style:none; }
+        .modal-content li { background:#0f1419; padding:12px; margin:8px 0; border-radius:6px; cursor:pointer; transition:0.2s; }
+        .modal-content li:hover { background:#1a1a1a; border-left:4px solid #ff9800; }
+        .toast-container { position:fixed; top:20px; right:20px; z-index:1000; max-width:300px; }
+        .toast { background:#2d2d2d; border-left:4px solid #ff9800; padding:15px; margin-bottom:10px; border-radius:8px; box-shadow:0 5px 15px rgba(0,0,0,0.5); animation:slideIn 0.3s; }
+        @keyframes slideIn { from{transform:translateX(100%); opacity:0} to{transform:translateX(0); opacity:1} }
+        .shield-badge { background:#4caf50; color:#fff; padding:4px 8px; border-radius:4px; font-size:0.8em; margin-left:10px; }
     </style>
 </head>
 <body>
@@ -93,6 +107,7 @@
             <div class="info-block">
                 <h3>🏚️ Характеристики бункера</h3>
                 <ul id="bunker-list"></ul>
+                <ul id="extra-features-list"></ul>
             </div>
             <div class="info-block warning-block">
                 <h3>🎯 Цель</h3>
@@ -106,6 +121,8 @@
             <h2>🎭 Твоя карта</h2>
             <p class="warning">⚠️ НЕ ПОКАЗЫВАЙ ЭКРАН ДРУГИМ! ⚠️</p>
             <div id="my-card-content"></div>
+            <h3>🎴 Карты действий</h3>
+            <div id="action-cards-list"></div>
             <button onclick="backToPrevious()">← Назад</button>
         </div>
 
@@ -151,11 +168,20 @@
     </div>
 
     <div id="my-card-btn" class="floating-btn" onclick="showMyCard()" style="display:none;">🎭</div>
+    <div id="toast-container" class="toast-container"></div>
+    <div id="modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h3 id="modal-title"></h3>
+            <ul id="modal-list"></ul>
+            <button onclick="closeModal()" class="secondary">Отмена</button>
+        </div>
+    </div>
 
     <script src="/socket.io/socket.io.js"></script>
     <script>
         const socket = io();
         let myId = null, isHost = false, roomCode = null, myCard = null;
+        let myActionCards = [], myEnemy = null, myFriend = null;
         let allPlayers = [], currentPhase = null, isMyTurn = false, previousScreen = 'screen-conditions';
 
         socket.on('connect', () => { myId = socket.id; });
@@ -173,6 +199,15 @@
             const activeScreen = document.querySelector('.screen.active');
             const activeId = activeScreen ? activeScreen.id : '';
             btn.style.display = (myCard && activeId !== 'screen-join' && activeId !== 'screen-my-card') ? 'flex' : 'none';
+        }
+
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 4000);
         }
 
         function createRoom() {
@@ -222,14 +257,19 @@
         function startGame() { socket.emit('start-game'); }
         socket.on('error', (msg) => alert(msg));
 
-        socket.on('your-card', (card) => { myCard = card; updateFloatingButton(); });
+        socket.on('your-card', ({ card, actionCards, enemy, friend }) => {
+            myCard = card;
+            myActionCards = actionCards;
+            myEnemy = enemy;
+            myFriend = friend;
+            updateFloatingButton();
+        });
 
         socket.on('game-started', ({ catastrophe, time, bunker, target }) => {
             document.getElementById('catastrophe-name').textContent = catastrophe.name;
             document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
             document.getElementById('time-text').textContent = time;
             document.getElementById('target-count').textContent = target;
-            
             const bunkerList = document.getElementById('bunker-list');
             bunkerList.innerHTML = '';
             bunker.forEach(f => {
@@ -237,7 +277,6 @@
                 li.textContent = '🏚️ ' + f;
                 bunkerList.appendChild(li);
             });
-            
             showScreen('screen-conditions');
         });
 
@@ -254,8 +293,89 @@
                 <div class="trait"><span class="trait-label">😱 Фобия</span><span>${myCard.phobia}</span></div>
                 <div class="trait"><span class="trait-label">🎒 Багаж</span><span>${myCard.item}</span></div>
             `;
+            if (myEnemy) {
+                content.innerHTML += `<div class="enemy-friend-info enemy">⚔️ <strong>Враг:</strong> ${myEnemy.name} (${myEnemy.type === 'before' ? 'до вас' : 'после вас'})</div>`;
+            }
+            if (myFriend) {
+                content.innerHTML += `<div class="enemy-friend-info friend">🤝 <strong>Друг:</strong> ${myFriend.name} (${myFriend.type === 'before' ? 'до вас' : 'после вас'})</div>`;
+            }
+            renderActionCards();
             showScreen('screen-my-card');
         }
+
+        function renderActionCards() {
+            const list = document.getElementById('action-cards-list');
+            list.innerHTML = '';
+            if (myActionCards.length === 0) {
+                list.innerHTML = '<p class="hint">Карт действий нет</p>';
+                return;
+            }
+            myActionCards.forEach(card => {
+                const div = document.createElement('div');
+                div.className = 'action-card';
+                div.innerHTML = `<div class="action-card-name">${card.name}</div>`;
+                div.onclick = () => useActionCard(card);
+                list.appendChild(div);
+            });
+        }
+
+        function useActionCard(card) {
+            if (card.type === 'self') {
+                if (confirm(`Использовать карту "${card.name}"?`)) {
+                    socket.emit('use-action-card', { cardId: card.id }, (res) => {
+                        if (res && res.ok) showToast(`✅ Карта "${card.name}" использована!`);
+                    });
+                }
+            } else if (card.type === 'other') {
+                openTargetModal(card);
+            } else if (card.type === 'global') {
+                if (confirm(`Использовать карту "${card.name}" на всех?`)) {
+                    socket.emit('use-action-card', { cardId: card.id }, (res) => {
+                        if (res && res.ok) showToast(`✅ Карта "${card.name}" использована!`);
+                    });
+                }
+            }
+        }
+
+        function openTargetModal(card) {
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modal-title');
+            const list = document.getElementById('modal-list');
+            title.textContent = card.name;
+            list.innerHTML = '';
+            socket.emit('get-alive-players', (players) => {
+                players.filter(p => p.id !== myId).forEach(p => {
+                    const li = document.createElement('li');
+                    li.textContent = p.name;
+                    li.onclick = () => {
+                        closeModal();
+                        let extra = null;
+                        if (card.target === 'reveal') {
+                            extra = prompt('Какую характеристику раскрыть? (gender_age, profession, health, hobby, fact, phobia, item)');
+                        } else if (card.target === 'swap_any') {
+                            extra = prompt('Какую характеристику обменять? (profession, health, hobby, fact, phobia, item)');
+                        }
+                        socket.emit('use-action-card', { cardId: card.id, targetId: p.id, extra }, (res) => {
+                            if (res && res.ok) showToast(`✅ Карта использована на ${p.name}!`);
+                        });
+                    };
+                    list.appendChild(li);
+                });
+            });
+            modal.style.display = 'flex';
+        }
+
+        function closeModal() { document.getElementById('modal').style.display = 'none'; }
+
+        socket.on('update-action-cards', (cards) => {
+            myActionCards = cards;
+            renderActionCards();
+        });
+
+        socket.on('enemy-friend-update', ({ enemy, friend }) => {
+            myEnemy = enemy;
+            myFriend = friend;
+        });
 
         function backToPrevious() { showScreen(previousScreen); }
 
@@ -374,6 +494,37 @@
                 list.appendChild(li);
             });
             showScreen('screen-end');
+        });
+
+        socket.on('action-used', ({ playerName, cardName }) => {
+            showToast(`🎴 ${playerName}: ${cardName}`);
+        });
+
+        socket.on('catastrophe-changed', ({ catastrophe, time, bunker }) => {
+            document.getElementById('catastrophe-name').textContent = catastrophe.name;
+            document.getElementById('catastrophe-desc').textContent = catastrophe.desc;
+            document.getElementById('time-text').textContent = time;
+            const bunkerList = document.getElementById('bunker-list');
+            bunkerList.innerHTML = '';
+            bunker.forEach(f => {
+                const li = document.createElement('li');
+                li.textContent = '🏚️ ' + f;
+                bunkerList.appendChild(li);
+            });
+            showToast('🌍 Катастрофа изменилась!');
+        });
+
+        socket.on('target-changed', (target) => {
+            document.getElementById('target-count').textContent = target;
+            showToast(`🎯 Цель изменена: ${target} человек`);
+        });
+
+        socket.on('feature-added', (feature) => {
+            const extraList = document.getElementById('extra-features-list');
+            const li = document.createElement('li');
+            li.textContent = '🆕 ' + feature;
+            extraList.appendChild(li);
+            showToast(`🏚️ Новая особенность: ${feature}`);
         });
     </script>
 </body>
