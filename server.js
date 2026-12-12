@@ -1,12 +1,16 @@
 const express = require('express');
 const app = express();
 const http = require('http').createServer(app);
-const io = require('socket.io')(http);
+const io = require('socket.io')(http, {
+    pingTimeout: 60000,
+    pingInterval: 25000
+});
 const path = require('path');
 
 app.use(express.static(path.join(__dirname, 'public')));
 
 const rooms = {};
+const disconnectedPlayers = {};
 
 const data = {
     professions: ["хирург", "терапевт", "медсестра", "стоматолог", "ветеринар", "фармацевт", "психолог", "учитель начальных классов", "инженер-электрик", "сантехник", "строитель", "сварщик", "электрик", "механик", "программист", "системный администратор", "агроном", "фермер", "повар", "пекарь", "биолог", "химик", "физик", "геолог", "метеоролог", "военный", "полицейский", "пожарный", "спасатель МЧС", "охотник", "рыбак", "лесник", "пилот", "водитель-дальнобойщик", "радиотехник", "архитектор", "юрист", "бухгалтер", "экономист", "менеджер по продажам", "маркетолог", "блогер", "журналист", "фотограф", "актёр", "музыкант", "художник", "писатель", "священник", "политик", "спортсмен", "тренер по фитнесу", "парикмахер", "визажист", "швея", "плотник", "библиотекарь", "археолог", "астроном", "дипломат", "бармен", "курьер", "студент", "пенсионер"],
@@ -77,7 +81,6 @@ const data = {
         { id: "swap_phobia", name: "😱 Обменяться фобией", type: "other", target: "swap_phobia" },
         { id: "swap_fact", name: "🤫 Новая карта факта", type: "self", target: "fact" },
         { id: "rotate_prof", name: "🔄 Профессии по кругу", type: "global", target: "rotate_prof" },
-        { id: "swap_any", name: "🔄 Обменяться характеристикой", type: "other", target: "swap_any" },
         { id: "swap_childfree", name: "👶 Обменяться чайлдфри", type: "other", target: "swap_childfree" },
         { id: "change_childfree", name: "👶 Сменить чайлдфри", type: "other", target: "change_childfree" },
         { id: "annul_prof", name: "❌ Аннулировать все профессии", type: "global", target: "annul_prof" },
@@ -96,8 +99,8 @@ const data = {
 
 const rnd = arr => arr[Math.floor(Math.random() * arr.length)];
 const rndInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-
-function genCode() { return Math.floor(1000 + Math.random() * 9000).toString(); }
+const genCode = () => Math.floor(1000 + Math.random() * 9000).toString();
+const genPlayerId = () => Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
 
 function generateHealth() {
     const disease = rnd(data.health);
@@ -194,10 +197,15 @@ function getAlivePlayers(room) {
     return Object.values(room.players).filter(p => p.card !== null);
 }
 
+function findPlayerByPlayerId(room, playerId) {
+    return Object.values(room.players).find(p => p.playerId === playerId);
+}
+
 function startRevealPhase(room) {
     room.phase = 'reveal';
     room.currentPlayerTurn = 0;
     const alive = getAlivePlayers(room);
+    if (alive.length === 0) return;
     broadcastPlayersState(room);
     io.to(room.code).emit('phase-change', {
         phase: 'reveal', round: room.round,
@@ -221,8 +229,11 @@ function resolveVotes(room) {
     const alive = getAlivePlayers(room);
     const votes = {};
     alive.forEach(p => {
-        if (p.votedFor && !room.players[p.votedFor].shield) {
-            votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
+        if (p.votedFor) {
+            const target = room.players[p.votedFor];
+            if (target && !target.shield) {
+                votes[p.votedFor] = (votes[p.votedFor] || 0) + 1;
+            }
         }
     });
     let maxVotes = 0, kickedId = null;
@@ -237,8 +248,8 @@ function resolveVotes(room) {
             remaining: getAlivePlayers(room).length
         });
         broadcastPlayersState(room);
-        const stillAlive = getAlivePlayers(room);
         alive.forEach(p => p.shield = false);
+        const stillAlive = getAlivePlayers(room);
         if (stillAlive.length <= room.target) {
             setTimeout(() => endGame(room, stillAlive), 3000);
         } else {
@@ -385,13 +396,6 @@ function executeActionCard(room, player, card, targetId, extra) {
                 target.card.phobia = temp;
             }
             break;
-        case 'swap_any':
-            if (target && extra && player.card[extra] !== undefined) {
-                const temp = player.card[extra];
-                player.card[extra] = target.card[extra];
-                target.card[extra] = temp;
-            }
-            break;
         case 'swap_childfree':
             if (target) {
                 const p1 = player.card.health.split(', ');
@@ -446,26 +450,59 @@ io.on('connection', (socket) => {
     socket.on('create-room', (name, cb) => {
         const code = genCode();
         const target = rndInt(3, 5);
+        const playerId = genPlayerId();
         rooms[code] = {
             code, hostId: socket.id,
-            players: { [socket.id]: { id: socket.id, name, isHost: true, card: null, votedFor: null, actionCards: [], shield: false, enemy: null, friend: null } },
+            players: { [socket.id]: { id: socket.id, name, isHost: true, card: null, votedFor: null, actionCards: [], shield: false, enemy: null, friend: null, playerId } },
             phase: 'lobby', catastrophe: null, bunker: [], target,
             round: 0, currentPlayerTurn: 0, usedProfessions: [], extraFeatures: []
         };
         socket.join(code);
         socket.data.roomCode = code;
-        cb({ code });
+        socket.data.playerId = playerId;
+        cb({ code, playerId });
         broadcastPlayersState(rooms[code]);
     });
 
-    socket.on('join-room', ({ code, name }, cb) => {
+    socket.on('join-room', ({ code, name, playerId }, cb) => {
         const room = rooms[code];
         if (!room) return cb({ error: 'Комната не найдена' });
+        
+        const existingPlayer = findPlayerByPlayerId(room, playerId);
+        
+        if (existingPlayer && existingPlayer.disconnected) {
+            delete room.players[existingPlayer.id];
+            existingPlayer.id = socket.id;
+            existingPlayer.disconnected = false;
+            room.players[socket.id] = existingPlayer;
+            socket.join(code);
+            socket.data.roomCode = code;
+            socket.data.playerId = playerId;
+            
+            io.to(socket.id).emit('session-restored', {
+                card: existingPlayer.card,
+                actionCards: existingPlayer.actionCards,
+                enemy: existingPlayer.enemy,
+                friend: existingPlayer.friend
+            });
+            
+            broadcastPlayersState(room);
+            cb({ ok: true, restored: true });
+            console.log(`🔄 Сессия восстановлена для ${name}`);
+            return;
+        }
+        
         if (room.phase !== 'lobby') return cb({ error: 'Игра уже началась' });
-        room.players[socket.id] = { id: socket.id, name, isHost: false, card: null, votedFor: null, actionCards: [], shield: false, enemy: null, friend: null };
+        
+        const newPlayerId = playerId || genPlayerId();
+        room.players[socket.id] = {
+            id: socket.id, name, isHost: false, card: null, votedFor: null,
+            actionCards: [], shield: false, enemy: null, friend: null, playerId: newPlayerId
+        };
         socket.join(code);
         socket.data.roomCode = code;
-        cb({ ok: true });
+        socket.data.playerId = newPlayerId;
+        cb({ ok: true, playerId: newPlayerId, restored: false });
         broadcastPlayersState(room);
     });
 
@@ -491,14 +528,13 @@ io.on('connection', (socket) => {
             p.shield = false;
             p.enemy = null;
             p.friend = null;
+            p.disconnected = false;
         });
         
         players.forEach(p => {
             io.to(p.id).emit('your-card', {
-                card: p.card,
-                actionCards: p.actionCards,
-                enemy: p.enemy,
-                friend: p.friend
+                card: p.card, actionCards: p.actionCards,
+                enemy: p.enemy, friend: p.friend
             });
         });
         
@@ -583,6 +619,16 @@ io.on('connection', (socket) => {
         cb && cb({ ok: true });
     });
 
+    socket.on('request-my-card', () => {
+        const code = socket.data.roomCode;
+        const room = rooms[code];
+        if (!room) return;
+        const player = room.players[socket.id];
+        if (player && player.card) {
+            io.to(socket.id).emit('my-card-updated', player.card);
+        }
+    });
+
     socket.on('get-alive-players', (cb) => {
         const code = socket.data.roomCode;
         const room = rooms[code];
@@ -591,17 +637,37 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
+        console.log('❌ Отключился:', socket.id);
         const code = socket.data.roomCode;
+        const playerId = socket.data.playerId;
+        
         if (code && rooms[code]) {
-            delete rooms[code].players[socket.id];
-            if (Object.keys(rooms[code].players).length === 0) {
-                delete rooms[code];
-            } else {
-                broadcastPlayersState(rooms[code]);
-                if (rooms[code].hostId === socket.id) {
-                    const newHost = Object.values(rooms[code].players)[0];
-                    if (newHost) { rooms[code].hostId = newHost.id; newHost.isHost = true; }
-                }
+            const player = rooms[code].players[socket.id];
+            if (player) {
+                player.disconnected = true;
+                
+                const timeout = setTimeout(() => {
+                    if (rooms[code] && rooms[code].players[player.id] && rooms[code].players[player.id].disconnected) {
+                        console.log(`⏰ Игрок ${player.name} не переподключился, удаляем`);
+                        delete rooms[code].players[player.id];
+                        
+                        if (Object.keys(rooms[code].players).length === 0) {
+                            delete rooms[code];
+                        } else {
+                            broadcastPlayersState(rooms[code]);
+                            if (rooms[code].hostId === player.id) {
+                                const newHost = Object.values(rooms[code].players)[0];
+                                if (newHost) {
+                                    rooms[code].hostId = newHost.id;
+                                    newHost.isHost = true;
+                                }
+                            }
+                        }
+                    }
+                }, 60000);
+                
+                disconnectedPlayers[playerId] = { roomCode: code, timeout };
+                io.to(code).emit('player-disconnected', { name: player.name });
             }
         }
     });
